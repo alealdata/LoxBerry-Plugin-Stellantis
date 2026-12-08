@@ -1,0 +1,12 @@
+#!/bin/bash
+# Watchdog: restart the Stellantis daemon if it is not running
+# Installed as <LBHOMEDIR>/system/cron/cron.05min/<name> -> LBHOMEDIR is three levels up.
+if [ -z "$LBHOMEDIR" ]; then
+    [ -r /etc/environment ] && . /etc/environment
+fi
+if [ -z "$LBHOMEDIR" ]; then
+    LBHOMEDIR="$(cd "$(dirname "$(readlink -f "$0")")/../../.." && pwd)"
+fi
+export LBHOMEDIR
+bash "$LBHOMEDIR/bin/plugins/stellantis/stellantis.sh" check >/dev/null 2>&1
+exit 0

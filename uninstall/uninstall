@@ -1,0 +1,8 @@
+#!/bin/bash
+# Runs as root on uninstall
+PFOLDER=${3:-stellantis}
+LBHOME=${5:-$LBHOMEDIR}
+LBHOMEDIR="$LBHOME" bash "$LBHOME/bin/plugins/$PFOLDER/stellantis.sh" stop 2>/dev/null
+pkill -f "plugins/$PFOLDER/stellantis.py daemon" 2>/dev/null
+echo "<OK> Stellantis-Daemon gestoppt"
+exit 0

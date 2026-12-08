@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stellantis Vehicles – Dokumentation</title>
+<style>
+:root { --bg:#f5f6f8; --card:#fff; --text:#1d2430; --muted:#5f6b7a; --line:#e2e5ea; --accent:#1f3a5f; --green:#3f8f1f; --warn:#fff4e5; --warnline:#f0a030; --code:#eef1f5; }
+@media (prefers-color-scheme: dark) { :root { --bg:#14181e; --card:#1d232b; --text:#e6e9ee; --muted:#9aa3ae; --line:#2c343e; --accent:#8fb3e0; --green:#7bc67e; --warn:#3a2e1a; --warnline:#c08020; --code:#2a313b; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",Roboto,Arial,sans-serif; }
+.wrap { max-width:980px; margin:0 auto; padding:16px; }
+header { background:var(--accent); color:#fff; padding:22px 16px; }
+header .wrap { padding:0 16px; }
+header h1 { margin:0; font-size:26px; } header p { margin:4px 0 0; opacity:.85; }
+nav.toc { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 18px; margin:16px 0; columns:2; column-gap:30px; }
+nav.toc a { color:var(--accent); text-decoration:none; display:block; padding:2px 0; break-inside:avoid; }
+section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:4px 22px 16px; margin:16px 0; }
+h2 { color:var(--accent); border-bottom:2px solid var(--line); padding-bottom:6px; margin-top:20px; }
+h3 { margin:18px 0 6px; }
+code, kbd { background:var(--code); border-radius:4px; padding:1px 5px; font-family:Consolas,"Courier New",monospace; font-size:13px; }
+kbd { border:1px solid var(--line); border-bottom-width:2px; font-weight:bold; }
+pre { background:var(--code); border-radius:6px; padding:10px 12px; overflow-x:auto; font-size:13px; }
+table { border-collapse:collapse; width:100%; margin:8px 0; font-size:14px; }
+th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+th { background:var(--code); }
+.note { background:var(--warn); border-left:4px solid var(--warnline); padding:10px 14px; border-radius:6px; margin:10px 0; }
+.tip { background:rgba(63,143,31,.1); border-left:4px solid var(--green); padding:10px 14px; border-radius:6px; margin:10px 0; }
+ol.steps { counter-reset:s; list-style:none; padding-left:0; }
+ol.steps > li { counter-increment:s; position:relative; padding:8px 0 8px 46px; border-bottom:1px dashed var(--line); }
+ol.steps > li::before { content:counter(s); position:absolute; left:0; top:8px; width:32px; height:32px; border-radius:50%; background:var(--accent); color:#fff; font-weight:bold; text-align:center; line-height:32px; }
+.screen { border:1px solid var(--line); border-radius:6px; background:var(--code); padding:10px; font-family:Consolas,monospace; font-size:12.5px; overflow-x:auto; white-space:pre; }
+.hl { background:#ffe082; color:#000; padding:0 2px; border-radius:2px; }
+.muted { color:#666; font-size:13px; }
+.top { float:right; font-size:13px; } .top a { color:var(--muted); }
+@media (max-width:700px) { nav.toc { columns:1; } section { padding:4px 14px 12px; } }
+@media print { nav.toc, .top { display:none; } section { break-inside:avoid-page; border:0; } header { color:#000; background:none; } }
+</style>
+</head>
+<body>
+<header><div class="wrap"><h1>Stellantis Vehicles für LoxBerry</h1>
+<p>Dokumentation – Peugeot, Citroën, DS, Opel und Vauxhall in Loxone</p></div></header>
+<div class="wrap">
+
+<nav class="toc">
+<a href="#ueberblick">1. Überblick</a>
+<a href="#installation">2. Installation &amp; erste Schritte</a>
+<a href="#anmeldung">3. Anmeldung (Login)</a>
+<a href="#manuell"><b>3.1 Anmeldung mit F12 – ausführlich</b></a>
+<a href="#konten">4. Mehrere Konten / Marken</a>
+<a href="#remote">5. Fernbefehle (Remote)</a>
+<a href="#fahrzeuge">6. Tab Fahrzeuge</a>
+<a href="#fahrtenbuch">7. Fahrtenbuch &amp; Routen</a>
+<a href="#orte">8. Orte (Zuhause, Arbeit …)</a>
+<a href="#loxone">9. Loxone: MQTT, UDP, HTTP &amp; Vorlagen</a>
+<a href="#karte">10. Karte &amp; Werteseite (Links)</a>
+<a href="#einstellungen">11. Einstellungen</a>
+<a href="#limits">11a. Abfragebeschränkungen</a>
+<a href="#backup">12. Backup</a>
+<a href="#hasync">13. Abgleich mit Home Assistant</a>
+<a href="#fehler">14. Fehlersuche &amp; FAQ</a>
+<a href="#datenschutz">15. Datenschutz &amp; Hinweise</a>
+</nav>
+
+<!-- ======================================================================= -->
+<section id="ueberblick">
+<h2>1. Überblick</h2>
+<p>Das Plugin holt die Daten deiner Fahrzeuge aus den Stellantis-Apps (MyPeugeot, MyCitroën, MyDS, MyOpel, MyVauxhall)
+und stellt sie in Loxone bereit. Es orientiert sich an der Home-Assistant-Integration
+<a href="https://github.com/andreadegiovine/homeassistant-stellantis-vehicles" target="_blank">homeassistant-stellantis-vehicles</a>.</p>
+<ul>
+<li><b>Werte:</b> Akku/Tank, Reichweite, Laden, Kabel, Türen, Verriegelung, Klima, km-Stand, Position, Adresse, Wartung u. v. m.</li>
+<li><b>Fernbefehle:</b> aufwecken, ver-/entriegeln, Hupe, Licht, Laden starten/stoppen, Ladezeit, Ladelimit, Klimatisierung.</li>
+<li><b>Ausgabe an Loxone:</b> MQTT (LoxBerry MQTT Gateway), UDP, HTTP-Texteingänge; fertige Loxone-Vorlagen zum Download.</li>
+<li><b>Extras:</b> Fahrtenbuch mit Excel-Export und Routenkarte, Orte (Zuhause/Arbeit), Karte und Werteseite per Link,
+mehrere Konten/Marken, Backup, automatischer Abgleich mit der Home-Assistant-Integration.</li>
+</ul>
+<div class="note">Inoffizielles Plugin – keine Verbindung zu Stellantis. Änderungen an den Stellantis-Servern können Funktionen jederzeit beeinträchtigen.</div>
+</section>
+
+<!-- ======================================================================= -->
+<section id="installation">
+<h2>2. Installation &amp; erste Schritte</h2>
+<ol class="steps">
+<li>ZIP-Datei im LoxBerry unter <b>System → Plugin-Verwaltung</b> installieren. Voraussetzung: LoxBerry 3 oder 4 und das <b>MQTT Gateway</b>.
+Die Installation richtet die nötigen Python-Pakete ein.</li>
+<li>Plugin öffnen → Tab <b>Anmeldung</b> → ganz oben unter <b>1. Konto (Marken-App) festlegen</b> prüfen, ob <b>App/Marke</b> und <b>Land</b> stimmen (z. B. MyOpel / AT).</li>
+<li><b>Anmelden</b> in 3 Schritten mit <kbd>F12</kbd> (siehe <a href="#anmeldung">Abschnitt 3</a>).</li>
+<li>Nach etwa einer Minute erscheinen die Fahrzeuge im Tab <b>Fahrzeuge</b>.</li>
+<li>Optional: Tab <b>Remote-Befehle</b> → SMS anfordern, SMS-Code + App-PIN eingeben → Fernbefehle aktiv.</li>
+<li>Tab <b>Loxone</b>: Vorlagen herunterladen und in Loxone Config importieren.</li>
+</ol>
+</section>
+
+<!-- ======================================================================= -->
+<section id="anmeldung">
+<h2>3. Anmeldung (Login)</h2>
+<p>Das Plugin meldet sich wie die offizielle App bei Stellantis an. Dabei entsteht ein einmaliger <b>Anmelde-Code</b>,
+den das Plugin gegen dauerhafte Zugangs-Tokens tauscht. Danach erneuert das Plugin die Anmeldung selbstständig – eine erneute
+Anmeldung ist nur nötig, wenn das Plugin „Anmeldung abgelaufen“ meldet (z. B. nach einer Passwortänderung).</p>
+<p>Die Anmeldung erfolgt in deinem eigenen Browser über die Entwicklertools (<kbd>F12</kbd>). Dein Passwort gibst du nur auf
+der offiziellen Login-Seite der Marke ein – das Plugin bekommt es nie zu sehen und speichert es nicht.</p>
+<div class="tip"><b>Kurzfassung – 3 Schritte im Tab „Anmeldung“:</b>
+<ol style="margin:4px 0">
+<li><b>„Login-Adresse kopieren“</b> klicken.</li>
+<li>Neuer Tab → Entwicklertools öffnen → Adresse in die Adresszeile einfügen → anmelden.</li>
+<li>Die Weiterleitungs-Adresse mit dem Code kopieren (Chrome/Edge: <b>rote Zeile</b> in der Konsole; Firefox/Safari: Antwort-Header <b>Location</b> in der Netzwerkanalyse) und im Plugin einfügen – die Anmeldung startet von selbst.</li>
+</ol>
+Im Plugin oben <b>„Dein Browser“</b> wählen (wird automatisch erkannt) – die Schritte zeigen dann genau die Tasten und Menüs dieses Browsers.</div>
+</section>
+
+<!-- ======================================================================= -->
+<section id="manuell">
+<h2>3.1 Anmeldung mit F12 – ausführlich</h2>
+<p><b>Worum es geht:</b> Nach dem Login auf der Stellantis-Seite leitet der Browser auf eine App-Adresse weiter, z. B.</p>
+<pre>mymap://oauth2redirect/at?<span class="hl">code=c8F2-AbCdEf123456...</span>&amp;scope=openid%20profile%20email</pre>
+<p>Diese Adresse ist für die Handy-App gedacht – am PC kann der Browser sie nicht öffnen, die Weiterleitung „verpufft“.
+Die <b>Entwicklertools</b> (Taste <kbd>F12</kbd>) zeigen sie als rote Meldung an. Diese Meldung kopierst du ins Plugin.</p>
+
+<table>
+<tr><th>App</th><th>Die Adresse beginnt mit</th></tr>
+<tr><td>MyPeugeot</td><td><code>mymap://oauth2redirect/…</code></td></tr>
+<tr><td>MyCitroën</td><td><code>mymacsdk://oauth2redirect/…</code></td></tr>
+<tr><td>MyDS</td><td><code>mymdssdk://oauth2redirect/…</code></td></tr>
+<tr><td>MyOpel</td><td><code>mymopsdk://oauth2redirect/…</code></td></tr>
+<tr><td>MyVauxhall</td><td><code>mymvxsdk://oauth2redirect/…</code></td></tr>
+</table>
+
+<div class="note"><b>Wichtig vorab:</b>
+<ul style="margin:4px 0">
+<li>Verwende einen <b>PC/Laptop</b> mit Chrome, Edge, Firefox oder Safari (am Handy gibt es keine Entwicklertools).</li>
+<li>Die Entwicklertools gelten nur für den <b>Tab, in dem du sie geöffnet hast</b>. Öffne sie daher im <b>neuen Tab</b> – und zwar <b>bevor</b> du die Login-Adresse einfügst.</li>
+<li>Der Code ist nur <b>wenige Minuten</b> gültig und nur <b>einmal</b> verwendbar. Nach dem Kopieren zügig einfügen.</li>
+</ul></div>
+
+<table>
+<tr><th>Browser</th><th>Entwicklertools öffnen</th><th>Wo steht der Code?</th></tr>
+<tr><td>Chrome, Edge, Brave, Opera, Vivaldi (Windows/Linux)</td><td><kbd>F12</kbd> oder <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>J</kbd> → Reiter <b>Konsole</b></td><td>rote Zeile „Failed to launch '…?code=…'“</td></tr>
+<tr><td>Chrome, Edge, Brave, Opera (Mac)</td><td><kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>J</kbd> → Reiter <b>Konsole</b></td><td>rote Zeile „Failed to launch '…?code=…'“</td></tr>
+<tr><td>Firefox (Windows/Linux)</td><td><kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>E</kbd> → <b>Netzwerkanalyse</b></td><td>Antwort-Header <b>Location</b> des Eintrags mit Status 302</td></tr>
+<tr><td>Firefox (Mac)</td><td><kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>E</kbd> → <b>Netzwerkanalyse</b></td><td>Antwort-Header <b>Location</b> des Eintrags mit Status 302</td></tr>
+<tr><td>Safari (Mac)</td><td>einmalig Entwicklerfunktionen einschalten, dann <kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>I</kbd> → <b>Netzwerk</b></td><td>Antwort-Header <b>Location</b></td></tr>
+</table>
+<p class="muted">Am Mac ersetzt <kbd>⌘</kbd> die Taste <kbd>Strg</kbd> (z. B. <kbd>⌘</kbd>+<kbd>T</kbd> neuer Tab, <kbd>⌘</kbd>+<kbd>V</kbd> einfügen).</p>
+
+<h3>Google Chrome oder Microsoft Edge (empfohlen)</h3>
+<ol class="steps">
+<li>Im Plugin: Tab <b>Anmeldung</b> → oben das richtige <b>Konto</b> wählen → <b>„Login-Adresse kopieren“</b>.</li>
+<li>Einen <b>neuen, leeren Tab</b> öffnen (<kbd>Strg</kbd>+<kbd>T</kbd>).</li>
+<li>In diesem leeren Tab <kbd>F12</kbd> drücken (oder <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>I</kbd>) und den Reiter <b>Konsole</b> (<i>Console</i>) wählen.</li>
+<li>Die kopierte Login-Adresse in die <b>Adresszeile dieses Tabs</b> einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>) und <kbd>Enter</kbd> drücken.
+Es erscheint die Login-Seite der Marke.</li>
+<li><b>E-Mail und Passwort</b> der Marken-App eingeben, anmelden, ggf. Captcha lösen und den Zugriff bestätigen.</li>
+<li>Die Seite bleibt danach leer oder „hängt“ – <b>das ist richtig</b>. In der <b>Konsole</b> steht jetzt eine rote Meldung wie:
+<div class="screen">Failed to launch '<span class="hl">mymopsdk://oauth2redirect/at?code=c8F2-AbCdEf123456&amp;scope=openid%20profile%20email</span>'
+because the scheme does not have a registered handler.</div></li>
+<li>Die <b>ganze rote Zeile</b> mit der Maus markieren und kopieren (<kbd>Strg</kbd>+<kbd>C</kbd>). Du musst nichts herausschneiden –
+das Plugin findet den Code selbst.</li>
+<li>Zurück im Plugin die Zeile in das Feld bei Schritt 3 einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>). Die Anmeldung startet automatisch;
+erscheint „✔ Angemeldet – n Fahrzeug(e) gefunden“, ist alles erledigt.</li>
+</ol>
+<p><b>Keine rote Zeile in der Konsole?</b> Reiter <b>Netzwerk</b> (<i>Network</i>) öffnen, oben ins Filterfeld <code>code=</code> tippen,
+den Eintrag (meist rot oder „abgebrochen“/<i>canceled</i>) anklicken → unter <b>Header</b> die <b>Request URL</b> kopieren und im Plugin einfügen.
+Hilft das nicht, den Ablauf mit gesetztem Haken <b>„Protokoll beibehalten“</b> (<i>Preserve log</i>) im Reiter Netzwerk wiederholen.</p>
+
+<p>Am <b>Mac</b> gilt dasselbe mit <kbd>⌘</kbd>+<kbd>T</kbd> (neuer Tab), <kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>J</kbd> (Konsole) und <kbd>⌘</kbd>+<kbd>C</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd>.
+Bei <b>Edge</b> fragt der Browser beim ersten Öffnen der Entwicklertools eventuell nach – „Öffnen“ wählen.</p>
+
+<h3>Mozilla Firefox</h3>
+<p>Firefox zeigt die Weiterleitung nicht zuverlässig in der Konsole – deshalb über die <b>Netzwerkanalyse</b>:</p>
+<ol class="steps">
+<li>Login-Adresse im Plugin kopieren.</li>
+<li>Neuen Tab öffnen (<kbd>Strg</kbd>+<kbd>T</kbd>, Mac <kbd>⌘</kbd>+<kbd>T</kbd>), dann <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>E</kbd> (Mac <kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>E</kbd>) → Reiter <b>Netzwerkanalyse</b>.</li>
+<li>Im Zahnrad-Menü ⚙ der Netzwerkanalyse <b>„Logs beibehalten“</b> bzw. „Logs nicht leeren“ (<i>Persist Logs</i>) einschalten.</li>
+<li>Login-Adresse in die Adresszeile einfügen, anmelden. Fragt Firefox, mit welcher Anwendung der Link geöffnet werden soll → „Abbrechen“.</li>
+<li>Ins Filterfeld <code>code=</code> tippen → Eintrag mit Status <b>302</b> anklicken → rechts <b>Kopfzeilen</b> → unter Antwort-Kopfzeilen den Wert von
+<code>Location</code> kopieren (Rechtsklick → Kopieren) und im Plugin einfügen.
+<div class="screen">Location: <span class="hl">mymopsdk://oauth2redirect/at?code=c8F2-AbCdEf123456&amp;scope=openid%20profile%20email</span></div></li>
+</ol>
+<p>Steht in der <b>Konsole</b> doch eine Meldung mit <code>…?code=…</code> (z. B. „… wegen eines unbekannten Protokolls verhindert“), kann auch diese Zeile eingefügt werden.</p>
+
+<h3>Safari (Mac)</h3>
+<ol class="steps">
+<li>Einmalig: <b>Safari → Einstellungen → Erweitert</b> → „<b>Funktionen für Webentwickler anzeigen</b>“ (ältere Versionen: „Menü ‚Entwickler‘ in der Menüleiste anzeigen“).</li>
+<li>Login-Adresse im Plugin kopieren, neuen Tab öffnen (<kbd>⌘</kbd>+<kbd>T</kbd>).</li>
+<li><kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>I</kbd> (Webinformationen) → Reiter <b>Netzwerk</b> → „<b>Protokoll beibehalten</b>“ (<i>Preserve Log</i>) einschalten.</li>
+<li>Login-Adresse einfügen (<kbd>⌘</kbd>+<kbd>V</kbd>), anmelden. Meldet Safari „kann die Seite nicht öffnen“, ist das richtig.</li>
+<li>Filter <code>code=</code> → Eintrag anklicken → <b>Header</b> → unter <b>Antwort</b> den Wert von <code>Location</code> kopieren und im Plugin einfügen.</li>
+</ol>
+<p class="muted">Mit Chrome, Edge oder Firefox klappt die Anmeldung meist einfacher.</p>
+
+<h3>Häufige Fehler</h3>
+<table>
+<tr><th>Meldung / Problem</th><th>Ursache &amp; Lösung</th></tr>
+<tr><td>In den Entwicklertools ist nichts zu sehen</td><td>F12 wurde in einem anderen Tab gedrückt oder erst nach der Anmeldung. Neuer Tab → zuerst F12 → dann die Login-Adresse einfügen.</td></tr>
+<tr><td>„Darin ist kein Code zu finden“</td><td>Es wurde nicht die rote Zeile mit <code>…?code=…</code> kopiert. Die ganze Zeile markieren und erneut einfügen.</td></tr>
+<tr><td>„Code abgelaufen oder schon benutzt“ / <code>invalid_grant</code></td><td>Der Code gilt nur wenige Minuten und nur einmal. Schritt 1–3 zügig wiederholen.</td></tr>
+<tr><td>Code gehört zur falschen Marke</td><td>Im Tab Anmeldung unter „1. Konto“ Marke/Land korrigieren und speichern (bzw. „Dieses Konto anmelden“ beim richtigen Konto) und die Login-Adresse neu kopieren.</td></tr>
+<tr><td>Login-Seite meldet „falsches Passwort“</td><td>Zugangsdaten der jeweiligen <b>Marken-App</b> verwenden (dieselben wie in der App am Handy).</td></tr>
+<tr><td>Es kommt sofort die leere Seite ohne Login</td><td>Du warst im Browser schon angemeldet – das ist in Ordnung, die rote Zeile ist trotzdem gültig.</td></tr>
+</table>
+</section>
+
+<!-- ======================================================================= -->
+<section id="konten">
+<h2>4. Mehrere Konten / Marken</h2>
+<p>Tab <b>Anmeldung</b> → „1. Konto (Marken-App) festlegen“: in der letzten Zeile Name, App/Marke und Land wählen → <b>+ Weiteres Konto</b>. Das neue Konto ist danach ausgewählt und wird unter „2. Anmelden“ angemeldet; ein anderes Konto wählt man mit „Dieses Konto anmelden“.
+Jedes Konto hat eigene Anmeldung, eigenes Remote-Gerät und eigene gespeicherte Zugangsdaten. Alle Fahrzeuge erscheinen gemeinsam in allen Ansichten;
+Befehle laufen automatisch über das Konto des Fahrzeugs. Fällt ein Konto aus, laufen die anderen weiter.</p>
+</section>
+
+<!-- ======================================================================= -->
+<section id="remote">
+<h2>5. Fernbefehle (Remote)</h2>
+<ol class="steps">
+<li>Tab <b>Remote-Befehle</b> → Konto wählen → prüfen, dass das <b>OTP-Modul</b> installiert ist (sonst „Jetzt herunterladen“).</li>
+<li><b>SMS-Code anfordern</b> – die SMS kommt an die in der App hinterlegte Nummer.</li>
+<li>SMS-Code und die <b>PIN der Marken-App</b> eingeben → <b>Aktivieren</b>.</li>
+</ol>
+<div class="note">Stellantis erlaubt nur etwa <b>6 OTP-Codes pro Tag</b>. Das Plugin zählt mit und stoppt rechtzeitig. Nicht unnötig oft neu aktivieren.</div>
+<h3>Abo des Herstellers</h3>
+<p>Je nach Marke, Modell und Baujahr setzen manche Fernbefehle ein aktives Abo beim Hersteller voraus (z. B. „Connect Plus“, „e-Remote“ oder ein Remote-Paket).
+Das Plugin fragt – wie die Home-Assistant-Integration – <b>einmal täglich pro Fahrzeug</b> ab, welche Remote-Dienste freigeschaltet sind. Das ist schon nach der normalen
+Anmeldung möglich, also <i>bevor</i> man eine SMS für die Geräte-Aktivierung verbraucht.</p>
+<ul>
+<li>Tab <b>Remote-Befehle</b> → Karte <b>„Was erlaubt das Abo?“</b>: pro Fahrzeug ✓ (freigeschaltet), ✗ (laut Abo nicht verfügbar) oder ? (unbekannt) für
+Ver-/Entriegeln, Laden, Ladelimit, Klimatisierung, Hupe, Licht und Aufwecken, dazu die Dienstnamen des Herstellers. „Jetzt beim Hersteller prüfen“ fragt sofort neu ab.</li>
+<li>Tab <b>Fahrzeuge</b>: dieselbe Kennzeichnung unter jedem Fahrzeug; Befehle, die laut Abo nicht freigeschaltet sind, erscheinen gestrichelt/blass und fragen vor dem Senden nach.</li>
+<li>Gesperrt wird nichts: Die Angaben des Herstellers sind nicht immer vollständig. Lehnt das Fahrzeug einen Befehl ab, steht im Befehlsverlauf z. B. „nicht unterstützt“.</li>
+<li>Nach Abschluss oder Verlängerung eines Abos „Jetzt beim Hersteller prüfen“ drücken.</li>
+</ul>
+<table>
+<tr><th>Befehl</th><th>Funktion</th></tr>
+<tr><td><code>wakeup</code></td><td>Fahrzeug aufwecken (aktualisiert Daten)</td></tr>
+<tr><td><code>lock</code> / <code>unlock</code></td><td>Ver- / Entriegeln</td></tr>
+<tr><td><code>horn</code> / <code>lights</code></td><td>Hupe / Licht</td></tr>
+<tr><td><code>charge_start</code> / <code>charge_stop</code></td><td>Laden sofort starten / stoppen (verzögert)</td></tr>
+<tr><td><code>charge_time</code></td><td>Uhrzeit für verzögertes Laden (Parameter HH:MM)</td></tr>
+<tr><td><code>charge_limit_on</code> / <code>_off</code></td><td>Teilladung (Ladelimit des Fahrzeugs) ein/aus</td></tr>
+<tr><td><code>set_charge_limit</code></td><td>Plugin-Ladelimit in % (stoppt das Laden automatisch)</td></tr>
+<tr><td><code>precond_start</code> / <code>precond_stop</code></td><td>Klimatisierung ein/aus</td></tr>
+</table>
+</section>
+
+<!-- ======================================================================= -->
+<section id="fahrzeuge">
+<h2>6. Tab Fahrzeuge</h2>
+<p>Zeigt alle Fahrzeuge mit den wichtigsten Werten, den Status von Daemon, MQTT und Remote-Verbindung, Befehlsknöpfe und die letzten Befehle.
+Darunter: Links zu Werteseite und Karte sowie die eingebettete Karte.</p>
+<h3>Moderne Fahrzeug-Ansicht (PC)</h3>
+<p>Oben im Tab Fahrzeuge: <b>„Moderne Fahrzeug-Ansicht öffnen“</b> (Adresse <code>…/admin/plugins/stellantis/app.php</code>, geschützt durch den LoxBerry-Login).
+Ein Dashboard für große Bildschirme mit hellem und dunklem Modus (◐ oben rechts):</p>
+<ul>
+<li><b>Fahrzeug</b>: Bild (von Stellantis, sonst die Zeichnung des Plugin-Logos), Akku-/Tank-Ring, Reichweite, Ladeleistung und -ende, Status-Chips (verriegelt, lädt, Klima, offene Türen, Ort).</li>
+<li><b>Bedienung</b>: Ver-/Entriegeln, Laden starten/stoppen, Klima an/aus, Teilladung an/aus, Hupe, Licht, Aufwecken – die Knöpfe zeigen den aktuellen Zustand,
+laut Abo nicht freigeschaltete Befehle erscheinen gestrichelt; Ladelimit-Regler (5-%-Schritte). Nach einem Befehl meldet eine Einblendung das Ergebnis.</li>
+<li><b>Standort</b> mit Karte, Fahrzeug- und Ortssymbolen, <b>Fahrzeugwerte</b>, <b>letzte Fahrten</b> (30 Tage) und <b>Befehlsverlauf</b>.</li>
+<li>Bei mehreren Fahrzeugen oben umschalten; die Seite aktualisiert sich alle 10 s (nach einem Befehl alle 3 s).</li>
+<li>Reiter <b>Fahrtenbuch</b> (oben neben „Übersicht“, direkt erreichbar mit <code>app.php#fahrtenbuch</code>): Zeitraum (Heute, 7 Tage, Monat, Vormonat, Jahr oder frei),
+Fahrzeug oder alle, Summen (Fahrten, km, Fahrzeit, Ø pro Fahrt, davon dienstlich), Fahrtenliste mit <b>Zweck</b> und <b>Notiz</b> zum direkten Bearbeiten,
+Löschen einzelner Fahrten, <b>Strecke auf der Karte</b> (Fahrt anklicken) und <b>Excel-Export</b> des gewählten Zeitraums.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="fahrtenbuch">
+<h2>7. Fahrtenbuch &amp; Routen</h2>
+<ul>
+<li>Fahrten werden automatisch erkannt (Bewegung, Zündung, Geschwindigkeit, Positions- oder km-Stand-Änderung) und nach der eingestellten Standzeit beendet.</li>
+<li><b>Standort während der Fahrt erfassen alle … s</b> (30–600 s): bestimmt die Genauigkeit der Strecke. <b>Fahrt endet nach … min</b> Stillstand.</li>
+<li>Tabelle mit Zeitraum- und Fahrzeugfilter; <b>Zweck</b> (Privat/Dienstlich/Arbeitsweg) und <b>Notiz</b> direkt eintragen.</li>
+<li><b>Excel herunterladen</b>: .xlsx für den gewählten Zeitraum, mit Summenzeile.</li>
+<li><b>Route auf der Karte</b>: eigener Zeitraum mit Datum und Uhrzeit, Schnellwahl, farbige Strecken, laufende Fahrt live (rot).</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="orte">
+<h2>8. Orte (Zuhause, Arbeit …)</h2>
+<p>Tab <b>Orte</b>: Orte per Adresssuche, Klick in die Karte oder aktueller Fahrzeugposition anlegen; Typ und Radius festlegen.
+Ausgabe: <code>place</code>, <code>at_home</code>, <code>at_work</code>, <code>at_charging</code>, <code>distance_home_km</code> u. a.
+Wiederkehrende Parkplätze werden gelernt und als Vorschläge angezeigt (Übernachtung → Zuhause, werktags tagsüber → Arbeit, Laden → Ladestandort).</p>
+<h3>Ausgaben je Ort</h3>
+<p>Für <b>jeden gespeicherten Ort</b> gibt das Plugin zwei eigene Werte aus – per MQTT, UDP, auf der Werteseite und in den Loxone-Vorlagen:</p>
+<table>
+<tr><th>Wert</th><th>Bedeutung</th><th>Beispiel (Ort „Netz OÖ“)</th></tr>
+<tr><td><code>place_at_&lt;ort&gt;</code></td><td>1, solange das Fahrzeug im Radius des Ortes steht, sonst 0</td><td><code>stellantis/&lt;Fahrzeug&gt;/place_at_netz_ooe</code></td></tr>
+<tr><td><code>place_dist_&lt;ort&gt;</code></td><td>Entfernung zum Ort in km</td><td><code>stellantis/&lt;Fahrzeug&gt;/place_dist_netz_ooe</code></td></tr>
+</table>
+<ul>
+<li><code>&lt;ort&gt;</code> wird aus dem Namen gebildet: Kleinbuchstaben, Umlaute umgeschrieben (ö → oe), Leer- und Sonderzeichen → „_“; gleiche Namen bekommen „_2“, „_3“ …
+Die genauen Namen stehen im Tab <b>Orte</b> unter jedem Ort und im Tab Loxone in der Werteliste.</li>
+<li>Überlappen sich Orte, kann das Fahrzeug an mehreren Orten gleichzeitig „1“ sein; <code>place</code> nennt den nächstgelegenen.</li>
+<li>Wird ein Ort umbenannt oder gelöscht, entfernt das Plugin die alten MQTT-Werte; danach die <b>Loxone-Vorlagen neu herunterladen</b>
+(UDP-Eingänge, MQTT-Gateway-Liste) – sie enthalten die Orte automatisch.</li>
+</ul>
+<h3>Symbole auf der Karte</h3>
+<p>Unter jedem Ort lässt sich ein <b>Symbol</b> wählen, das auf der Karte (Kartenlink, Tab Fahrzeuge, Tab Orte) angezeigt wird:
+Zuhause, Arbeit/Büro, Firmengebäude, Werk, Energie/Strom, Stromnetz/Umspannwerk, Krankenhaus, Arzt (H), Apotheke, Ladestation, Tankstelle,
+Einkaufen, Lebensmittel, Geschäft, Restaurant, Schule, Familie, Herz, Parkplatz, Werkstatt, Bahnhof, Sport, Stern, Standortnadel oder der
+Anfangsbuchstabe des Namens. „automatisch nach Typ“ nimmt das passende Symbol zum Typ (Zuhause → Haus, Ladestandort → Ladesäule …).</p>
+<ul>
+<li>Die <b>Farbe</b> ist frei wählbar („Standardfarbe“ stellt die Farbe des Symbols wieder her); der Radius-Kreis übernimmt sie.</li>
+<li><b>Eigenes Bild:</b> URL eines Bildes (z. B. Firmenlogo, das man selbst verwenden darf) eintragen – es erscheint rund im Farbring.
+Am besten das Bild im Plugin-Ordner oder auf dem LoxBerry ablegen und mit <code>/…</code> verlinken.</li>
+<li>Die Symbole sind eigene Zeichnungen; Logos von Firmen (z. B. Energieversorgern) sind bewusst nicht enthalten.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="loxone">
+<h2>9. Loxone: MQTT, UDP, HTTP &amp; Vorlagen</h2>
+<h3>Fahrzeug-Kennung <code>&lt;Fahrzeug&gt;</code></h3>
+<p>Überall, wo in Topics, UDP-Paketen, Eingangsnamen und Links <code>&lt;Fahrzeug&gt;</code> steht, setzt das Plugin die <b>Fahrzeug-Kennung</b> ein:</p>
+<ul>
+<li>Standard: die <b>VIN</b>, z. B. <code>stellantis/VR3UHZKXZPT123456/battery</code>.</li>
+<li>Mit <b>Einstellungen → Fahrzeuge → „Namen statt VIN“</b>: eine Kennung aus dem Fahrzeugnamen (Kleinbuchstaben, Ziffern, „_“, „-“, Umlaute umgeschrieben),
+z. B. Name „e-208“ → <code>stellantis/e-208/battery</code>. Ist der Name leer, doppelt oder ungültig, bleibt die VIN.</li>
+<li>Die aktuelle Kennung jedes Fahrzeugs steht in den Einstellungen (Spalte „Topic-Kennung“) und im Tab <b>Loxone</b> ganz oben, jeweils mit Beispiel-Topic und Beispiel-Eingangsnamen.</li>
+<li>Bei <b>Befehlen</b> (HTTP, MQTT, UDP) und bei <code>&amp;vin=</code> für Karte und Werteseite dürfen VIN, Kennung <i>oder</i> Name stehen.</li>
+<li>Nach dem Umschalten oder Umbenennen ändern sich Topics und Eingangsnamen → Loxone-Vorlagen neu herunterladen (die alten MQTT-Topics löscht das Plugin).</li>
+</ul>
+<h3>Werte</h3>
+<ul>
+<li><b>MQTT</b>: <code>stellantis/&lt;Fahrzeug&gt;/&lt;wert&gt;</code> – das MQTT Gateway leitet sie an Loxone weiter (virtuelle Eingänge z. B. <code>stellantis_&lt;Fahrzeug&gt;_battery</code>).
+Dafür braucht das Gateway das Abonnement <code>stellantis/#</code>:
+<ul>
+<li><b>MQTT Gateway V1</b> (LoxBerry 3, aktualisierte LoxBerry 4): trägt das Plugin automatisch ein (<code>mqtt_subscriptions.cfg</code>, sichtbar unter Abonnements → „Subscriptions durch Plugins“).</li>
+<li><b>MQTT Gateway V2</b> (neue MQTT-Integration, Standard bei neu installierten LoxBerry 4): übernimmt Abonnements von Plugins <b>nicht</b>.
+Einmalig in LoxBerry unter <b>MQTT Gateway → Abonnements</b> <code>stellantis/#</code> eintragen, Miniserver wählen, speichern.
+Der Tab <b>Loxone</b> zeigt, welche Gateway-Version läuft und ob das Abonnement vorhanden ist; der Tab Fahrzeuge warnt, wenn es fehlt.</li>
+</ul></li>
+<li><b>UDP</b> (Einstellungen → UDP): Zahlenwerte direkt an den Miniserver, Format <code>stellantis/&lt;Fahrzeug&gt;/&lt;wert&gt;=&lt;zahl&gt;</code>.</li>
+<li><b>Texte</b> (Adresse, Ladestatus …): über MQTT Gateway (HTTP-Modus) oder direkt per HTTP an virtuelle Texteingänge.</li>
+</ul>
+<h3>Befehle</h3>
+<ul>
+<li><b>HTTP</b>: <code>http://&lt;loxberry&gt;/plugins/stellantis/cmd.php?key=&lt;Schlüssel&gt;&amp;vin=&lt;Fahrzeug&gt;&amp;cmd=lock</code></li>
+<li><b>MQTT</b>: <code>stellantis/&lt;Fahrzeug&gt;/cmd/lock</code> mit Wert <code>1</code></li>
+<li><b>UDP</b>: <code>&lt;Fahrzeug&gt; lock</code> an den UDP-Befehlsport (nur von erlaubten Absendern)</li>
+<li>Bei Befehlen darf für <code>&lt;Fahrzeug&gt;</code> die VIN, die Kennung oder der Name stehen; bei nur einem Fahrzeug kann sie bei UDP auch entfallen (<code>lock</code>).</li>
+</ul>
+<h3>Vorlagen</h3>
+<p>Tab <b>Loxone</b> → „Loxone-Vorlagen“: virtuelle UDP-Eingänge, Listen der virtuellen (Text-)Eingänge und virtuelle Ausgänge für Befehle per HTTP, UDP und MQTT – herunterladen und in Loxone Config importieren.</p>
+<table>
+<tr><th>Ausgang in der Befehls-Vorlage</th><th>Art</th><th>Ein</th><th>Aus</th></tr>
+<tr><td>Verriegelt</td><td>Schalter</td><td>verriegeln</td><td>entriegeln</td></tr>
+<tr><td>Laden</td><td>Schalter</td><td>Laden starten</td><td>Laden stoppen</td></tr>
+<tr><td>Ladelimit Fahrzeug</td><td>Schalter</td><td>Teilladung an</td><td>Teilladung aus</td></tr>
+<tr><td>Klimatisierung</td><td>Schalter</td><td>an</td><td>aus</td></tr>
+<tr><td>Aufwecken, Hupe, Licht</td><td>Taster</td><td>auslösen</td><td>– (kein Aus-Befehl)</td></tr>
+<tr><td>Ladelimit Plugin %</td><td>Analog</td><td colspan="2">Wert 0–100 (0 = aus)</td></tr>
+</table>
+<p>Die Taster an einen Taster-Baustein oder einen Tastereingang anschließen: Der Befehl wird beim Einschalten (steigende Flanke) gesendet, beim Loslassen nichts.</p>
+<p>In den Vorlagen für die <b>UDP-Eingänge</b> (Plugin-UDP und MQTT Gateway) ist bei keinem Eingang „Als Digitaleingang verwenden“ angehakt.
+Ja/Nein-Werte (Lädt, Verriegelt, Tür offen, Zuhause …) kommen als 0/1 und werden mit der Anzeige <code>&lt;v&gt;</code> dargestellt.
+Sie lassen sich trotzdem direkt an digitale Bausteineingänge anschließen (0 = aus, 1 = ein).</p>
+<div class="note">Beim Schalter <b>„Verriegelt“</b> entriegelt das Ausschalten das Fahrzeug. In Loxone daher nur bewusst schalten,
+z. B. über einen Taster mit Bestätigung, nicht über Automatiken.</div>
+</section>
+
+<!-- ======================================================================= -->
+<section id="karte">
+<h2>10. Karte &amp; Werteseite (Links)</h2>
+<p>Ohne LoxBerry-Login per Link abrufbar (geschützt durch den Lese-Schlüssel) – z. B. für den Webpage-Baustein der Loxone-App:</p>
+<pre>http://&lt;loxberry&gt;/plugins/stellantis/map.php?key=&lt;Lese-Schlüssel&gt;
+http://&lt;loxberry&gt;/plugins/stellantis/values.php?key=&lt;Lese-Schlüssel&gt;</pre>
+<p>Kartensymbol, Farbe und eigenes Bild pro Fahrzeug unter Einstellungen → Fahrzeuge.</p>
+</section>
+
+<!-- ======================================================================= -->
+<section id="einstellungen">
+<h2>11. Einstellungen</h2>
+<table>
+<tr><td>Abfrage &amp; MQTT</td><td>Abfrageintervall, max. Anfragen pro Konto und Tag, MQTT an/aus, Basistopic, Live-Events</td></tr>
+<tr><td>Adresse aus GPS</td><td>Geocoding-Server, Mindestbewegung, „Geocoding testen“ (zeigt Rohdaten)</td></tr>
+<tr><td>UDP</td><td>Miniserver, Ports, UDP-Befehle, erlaubte Absender, Texte per HTTP</td></tr>
+<tr><td>Fahrzeuge</td><td>Friendly Name, Ladelimit, Ladezeit, Kartensymbol; Namen statt VIN in Topics</td></tr>
+<tr><td>Backup / HA-Abgleich / Daemon</td><td>siehe Abschnitte 12 und 13; Daemon neu starten</td></tr>
+<tr><td>Plugin-Logo</td><td>Logo im LoxBerry-Menü: Marke (Hintergrundfarbe), Fahrzeugtyp, Lackfarbe, Elektro-Blitz – siehe unten</td></tr>
+</table>
+<h3>Plugin-Logo</h3>
+<p>Einstellungen → <b>Plugin-Logo</b>: Marke wählen (bestimmt die Hintergrundfarbe, z. B. Opel = Gelb; optional eigene Farbe), Fahrzeugtyp
+(Kleinwagen, Limousine, SUV, Transporter, <b>Hochdachkombi / Kastenwagen</b> wie Combo Cargo, Berlingo Van oder Partner, Sportwagen), Lackfarbe und
+für E-Fahrzeuge den Blitz. Die Vorschau zeigt das Ergebnis sofort; <b>„Als Plugin-Logo übernehmen“</b> erzeugt die Icons (64–512 px) und ersetzt das Logo
+im LoxBerry-Menü (Seite danach mit <kbd>Strg</kbd>+<kbd>F5</kbd> neu laden). „Original-Logo wiederherstellen“ macht es rückgängig.</p>
+<ul>
+<li>Die Fahrzeuge sind eigene Zeichnungen; Markenlogos werden nicht verwendet.</li>
+<li>Nach einem Plugin-Update stellt der Daemon das gewählte Logo beim Start automatisch wieder her.</li>
+<li>Ersetzt werden <code>icon.svg</code> (diese Datei zeigt LoxBerry in Menü und Plugin-Übersicht bevorzugt an) und <code>icon_64/128/256/512.png</code>.
+Erscheint noch das alte Logo, hält der Browser es im Zwischenspeicher → Seite mit <kbd>Strg</kbd>+<kbd>F5</kbd> neu laden.</li>
+<li>Die Zeichnung erscheint auch in der modernen Fahrzeug-Ansicht, wenn Stellantis kein Fahrzeugbild liefert.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="limits">
+<h2>11a. Abfragebeschränkungen von Stellantis</h2>
+<p>Stellantis begrenzt die Zahl der Anfragen pro Tag und pro Sekunde. Wird das überschritten, antworten die Server mit
+<b>HTTP 429</b> und sperren die Abfragen für eine Weile. Das Plugin schützt sich davor:</p>
+<ul>
+<li>mindestens <b>1 Sekunde Abstand</b> zwischen zwei Anfragen eines Kontos,</li>
+<li><b>Tagesbudget</b> pro Konto (Standard 3000): bei vielen Fahrzeugen wird das Abfrageintervall automatisch verlängert
+(1 Fahrzeug: 60 s, 5 Fahrzeuge: ca. 150 s); im Fahrtenbuch nie kürzer als die Hälfte davon,</li>
+<li>bei <b>HTTP 429</b> Pause so lange wie von Stellantis vorgegeben (sonst 15 min, bei Wiederholung bis 2 h) – nur für das betroffene Konto,</li>
+<li>max. <b>6 Token-Erneuerungen pro 30 min</b>, max. <b>6× Aufwecken pro 20 min</b> je Fahrzeug, max. <b>6 OTP-Codes pro Tag</b>,</li>
+<li>bis zu 3 leere Antworten werden toleriert (Daten bleiben erhalten), danach wird <code>online</code> = 0.</li>
+</ul>
+<p>Die Zahl der Anfragen der letzten 24 h steht im Tab Fahrzeuge, unter Einstellungen und als MQTT-Wert <code>stellantis/daemon/api_requests_24h</code>.</p>
+</section>
+
+<!-- ======================================================================= -->
+<section id="backup">
+<h2>12. Backup</h2>
+<p>Einstellungen → Backup: <b>Einstellungen</b> (ohne Anmeldedaten) oder <b>Vollständig</b> (inkl. Anmeldungen und Remote-Geräte – sicher aufbewahren!) herunterladen;
+Wiederherstellen per Upload. Täglich entsteht automatisch ein Einstellungs-Backup inkl. Fahrtenbuch (14 werden aufbewahrt).</p>
+<h3>Sicherung auf PC oder NAS</h3>
+<p>Damit eine Sicherung auch einen Ausfall der SD-Karte übersteht, kann das tägliche Backup zusätzlich in einen eigenen Ordner geschrieben werden:</p>
+<ol>
+<li><b>Freigabe in LoxBerry einrichten:</b> LoxBerry → <b>System → Netzwerkfreigaben</b> → PC (Windows-Freigabe) bzw. NAS (SMB/CIFS) mit einem Benutzer hinzufügen, der <b>Schreibrechte</b> hat.
+Ein USB-Stick am LoxBerry erscheint automatisch.</li>
+<li>Plugin → Einstellungen → Backup → <b>Sicherung auf PC oder NAS</b>: die Freigabe in der Auswahl wählen
+(oder einen Pfad eintragen, z. B. <code>…/system/storage/smb/192.168.1.10/Backup/LoxBerry</code> – Unterordner müssen bereits existieren).</li>
+<li><b>Ziel testen</b> (schreibt und löscht eine kleine Testdatei), Inhalt und Anzahl wählen, <b>Speichern</b>. Mit <b>Jetzt sichern</b> entsteht sofort die erste Sicherung.</li>
+</ol>
+<ul>
+<li>Danach sichert das Plugin einmal täglich. Ist die Freigabe nicht erreichbar (PC aus, NAS schläft), wird es stündlich erneut versucht; der letzte Fehler steht im Backup-Bereich.</li>
+<li>Ist eine Freigabe nicht eingehängt, schreibt das Plugin <b>nicht</b> auf die SD-Karte, sondern meldet einen Fehler.</li>
+<li>Im Zielordner legt das Plugin nur Dateien <code>stellantis_backup_…zip</code> an und löscht beim Aufräumen nur diese – andere Dateien bleiben unangetastet.</li>
+<li>Inhalt <b>Vollständig</b> enthält Anmeldungen und das Remote-Gerät: nur auf eine Freigabe sichern, auf die niemand sonst Zugriff hat.</li>
+<li>Die Sicherungen am Ziel werden unter der Liste angezeigt und lassen sich von dort herunterladen oder wiederherstellen.</li>
+</ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="hasync">
+<h2>13. Abgleich mit Home Assistant</h2>
+<p>Einmal täglich prüft das Plugin das neueste Release der Home-Assistant-Integration und übernimmt Marken-/Länderkonfiguration (Client-IDs),
+das OTP-Modul sowie geänderte Server, API-Pfade und MQTT-Topics. Kanal „stabil“ oder „Beta“ wählbar.</p>
+</section>
+
+<!-- ======================================================================= -->
+<section id="fehler">
+<h2>14. Fehlersuche &amp; FAQ</h2>
+<table>
+<tr><th>Problem</th><th>Lösung</th></tr>
+<tr><td>„Nicht angemeldet“</td><td>Tab Anmeldung → Konto wählen → anmelden (siehe Abschnitt 3).</td></tr>
+<tr><td>Keine Werte in Loxone</td><td>Abonnement <code>stellantis/#</code> im MQTT Gateway vorhanden? Beim <b>MQTT Gateway V2</b> (LoxBerry 4) muss es von Hand eingetragen werden (Tab Loxone zeigt den Status). Namen der virtuellen Eingänge exakt wie in der Vorlage (Groß-/Kleinschreibung).</td></tr>
+<tr><td>Fernbefehle gehen nicht</td><td>Tab Remote-Befehle: Status der Verbindung prüfen; OTP-Limit (6/Tag) beachten; Log mit Loglevel DEBUG ansehen.</td></tr>
+<tr><td>Straße/Hausnummer fehlt</td><td>„Geocoding testen“: fehlt sie auch in OpenStreetMap, kann sie dort eingetragen werden.</td></tr>
+<tr><td>Fahrten fehlen im Fahrtenbuch</td><td>Fahrtenbuch aktiv? Sehr kurze Fahrten (&lt; 0,3 km) werden ignoriert.</td></tr>
+<tr><td>Allgemein</td><td>Tab <b>Log</b> ansehen; für Details Loglevel <b>DEBUG</b> setzen.</td></tr>
+</table>
+</section>
+
+<!-- ======================================================================= -->
+<section id="datenschutz">
+<h2>15. Datenschutz &amp; Hinweise</h2>
+<ul>
+<li>Alle Daten bleiben auf deinem LoxBerry. Externe Dienste: Stellantis-Server, OpenStreetMap (Adresse, Kartenbilder), GitHub (HA-Abgleich). Dein Passwort gibst du nur auf der offiziellen Login-Seite ein – das Plugin speichert es nicht.</li>
+<li>Vollständige Backups enthalten die Anmelde-Tokens – sicher aufbewahren.</li>
+<li>Karte und Werteseite sind per Link ohne Login erreichbar – den Lese-Schlüssel nur an vertrauenswürdige Personen weitergeben.</li>
+<li>Das Fahrtenbuch ist nicht manipulationssicher und ersetzt kein steuerlich anerkanntes Fahrtenbuch.</li>
+</ul>
+</section>
+
+<p style="color:var(--muted);font-size:13px;text-align:center">LoxBerry-Plugin „Stellantis Vehicles“ · MIT-Lizenz · basiert auf homeassistant-stellantis-vehicles (MIT)</p>
+</div>
+</body>
+</html>
