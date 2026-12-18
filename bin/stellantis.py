@@ -29,6 +29,7 @@ import stellantis_core as core  # noqa: E402
 import brands  # noqa: E402
 import templates  # noqa: E402
 import ha_sync  # noqa: E402
+import clouds  # noqa: E402  Uconnect / Leapmotor accounts
 from stellantis_core import requests  # noqa: E402  imported on first use (faster CLI start)
 
 LOG = logging.getLogger("stellantis")
@@ -379,6 +380,9 @@ class Daemon:
         self.geocoder = None
         self.config_mtime = 0
         self.local_connected = False
+        self.cloud_polled = {}       # account id -> last poll (Uconnect / Leapmotor)
+        self.abrp_state = {}         # vin -> {"ts", "ok", "text"}
+        self.cloud_busy = set()      # vins with a cloud command in progress
 
     # ---------------------------------------------------------------- config
     def reload_config_if_changed(self):
@@ -438,7 +442,10 @@ class Daemon:
     def get_client(self, acc_id=None):
         acc_id = acc_id or core.accounts(self.cfg)[0]["id"]
         if acc_id not in self.clients:
-            self.clients[acc_id] = core.StellantisClient(self.cfg, acc_id)
+            if clouds.is_cloud_account(core.account(self.cfg, acc_id)):
+                self.clients[acc_id] = clouds.client(self.cfg, acc_id)
+            else:
+                self.clients[acc_id] = core.StellantisClient(self.cfg, acc_id)
         return self.clients[acc_id]
 
     def rebuild_vehicle_list(self):
@@ -925,6 +932,9 @@ class Daemon:
             # not blocked (the service list format may vary): just a hint why the car may refuse
             LOG.warning("%s: Befehl %s ist laut Abo nicht freigeschaltet – wird trotzdem gesendet", vin, cmd)
         acc_id = self.vehicle_account(vin)
+        if clouds.is_cloud_account(core.account(self.cfg, acc_id)):
+            self.send_cloud_command(acc_id, vin, cmd, param)
+            return
         link = self.link(acc_id)
         if not link.enabled():
             self.add_history(vin, cmd, "Remote-Befehle für Konto „%s“ nicht aktiviert" % link.name())
@@ -966,6 +976,34 @@ class Daemon:
             self.add_history(vin, cmd, "Senden fehlgeschlagen: %s" % mqtt_error_text(info.rc))
             return
         self.add_history(vin, cmd, "gesendet – warte auf Antwort")
+    def send_cloud_command(self, acc_id, vin, cmd, param):
+        """Uconnect / Leapmotor: HTTP command with the app PIN; waits in its own thread for the answer."""
+        if not clouds.has_pin(acc_id):
+            self.add_history(vin, cmd, "Remote-Befehle brauchen die PIN der App (Tab Anmeldung)")
+            return
+        if vin in self.cloud_busy:
+            self.add_history(vin, cmd, "abgelehnt: ein anderer Befehl läuft noch")
+            return
+        cl = self.get_client(acc_id)
+        self.cloud_busy.add(vin)
+        self.add_history(vin, cmd, "gesendet – warte auf Antwort")
+
+        def run():
+            try:
+                ok, text = cl.command(vin, cmd, param)
+                self.add_history(vin, cmd, text, "ok" if ok else "error")
+                if ok:
+                    self.next_poll = min(self.next_poll, time.time() + 20)   # show the new state soon
+                    self.cloud_polled.pop(acc_id, None)
+            except core.AuthError as e:
+                self.add_history(vin, cmd, "Anmeldung abgelehnt: %s" % e, "error")
+            except Exception as e:  # noqa: BLE001
+                self.add_history(vin, cmd, "fehlgeschlagen: %s" % e, "error")
+            finally:
+                self.cloud_busy.discard(vin)
+
+        threading.Thread(target=run, name="cloudcmd", daemon=True).start()
+
     def expire_pending(self):
         now = time.time()
         with self.lock:
@@ -1001,6 +1039,20 @@ class Daemon:
             acc_id = acc["id"]
             name = acc.get("name") or acc_id
             try:
+                if clouds.is_cloud_account(acc):
+                    if not clouds.has_login(acc_id):
+                        self.acc_errors[acc_id] = "Nicht angemeldet – bitte im Plugin unter 'Anmeldung' E-Mail und Passwort eingeben"
+                        auth_failed.append(acc_id)
+                        continue
+                    if clouds.login_rejected(acc_id):
+                        # wrong password: no further login attempts (account lock) until new ones are saved
+                        self.acc_errors[acc_id] = "Anmeldung abgelehnt – bitte im Plugin unter 'Anmeldung' neu anmelden"
+                        auth_failed.append(acc_id)
+                        continue
+                    self.poll_account(acc_id)
+                    self.acc_errors.pop(acc_id, None)
+                    polled += 1
+                    continue
                 tok = core.load_tokens(acc_id)
                 if not tok.get("oauth"):
                     self.acc_errors[acc_id] = "Nicht angemeldet – bitte im Plugin unter 'Anmeldung' einloggen"
@@ -1044,6 +1096,13 @@ class Daemon:
     def poll_account(self, acc_id):
         cl = self.get_client(acc_id)
         av = self.acc_vehicles.setdefault(acc_id, {"list": [], "ts": 0})
+        cloud = getattr(cl, "cloud", None)
+        if cloud:
+            # Uconnect/Leapmotor only hold the last status the car sent: poll less often (like HA)
+            last = self.cloud_polled.get(acc_id, 0)
+            if av["list"] and time.time() - last < cl.min_interval - 5:
+                return
+            self.cloud_polled[acc_id] = time.time()
         if not av["list"] or time.time() - av["ts"] > 3600:
             lst = cl.vehicles()
             for v in lst:
@@ -1062,7 +1121,7 @@ class Daemon:
             raise
         except Exception as e:  # noqa: BLE001
             LOG.debug("Abo-Abfrage: %s", e)
-        country = cl.account.get("country") or self.cfg.get("country")
+        country = "" if cloud else (cl.account.get("country") or self.cfg.get("country"))
         for v in av["list"]:
             vin = v["vin"]
             st = cl.status(v["id"])
@@ -1100,6 +1159,22 @@ class Daemon:
             self.trip_update(vin, vals)
             self.publish_vehicle(vin, vals)
             self.check_autostop(vin, vals)
+            self.abrp_push(vin, vals)
+
+    def abrp_push(self, vin, vals):
+        """Live data to A Better Routeplanner (per vehicle: ABRP on + token), like HA abrp_sync."""
+        vcfg = (self.cfg.get("vehicles") or {}).get(vin, {})
+        token = (vcfg.get("abrp_token") or "").strip()
+        if not vcfg.get("abrp_enabled") or not token:
+            return
+        ok, text = clouds.abrp_send(token, vals)
+        prev = self.abrp_state.get(vin) or {}
+        if not ok and prev.get("ok", True):
+            LOG.warning("ABRP %s: %s", vin, text)
+        elif ok and not prev.get("ok", True):
+            LOG.info("ABRP %s: wieder ok", vin)
+        self.abrp_state[vin] = {"ts": int(time.time()), "ok": ok, "text": text}
+
     def add_address(self, vin, vals):
         """Reverse geocode latitude/longitude into street, house number, postcode and city."""
         if not self.cfg.get("geocode", True):
@@ -1349,8 +1424,10 @@ class Daemon:
                               "vehicles": len((self.acc_vehicles.get(a["id"]) or {}).get("list", [])),
                               "remote_connected": self.links[a["id"]].connected if a["id"] in self.links else False,
                               "remote_status": self.links[a["id"]].status if a["id"] in self.links else "",
-                              "api": core.RATE.stats(a["id"])}
+                              "api": core.RATE.stats(a["id"]),
+                              "cloud": clouds.CLOUD_BRANDS[a["brand"]]["cloud"] if clouds.is_cloud_account(a) else None}
                              for a in core.accounts(self.cfg)],
+                "abrp": {vin: dict(x) for vin, x in self.abrp_state.items()},
                 "poll_interval_effective": self.interval(),
                 # copies: MQTT event threads may change the values while the file is written
                 "values": {vin: dict(vals) for vin, vals in self.values.items()},
@@ -1611,8 +1688,45 @@ def main():
     cfg = core.load_config()
     core.setup_logging(cfg.get("loglevel", "INFO"))
     try:
+        cloud_acc = None
+        try:
+            if clouds.is_cloud_account(core.account(cfg, a.account)):
+                cloud_acc = core.account(cfg, a.account)
+        except core.StellantisError:
+            pass
         if a.action == "catalog":
-            out({"ok": True, "brands": brands.catalog(), "commands": core.COMMAND_LABELS})
+            out({"ok": True, "brands": dict(brands.catalog(), **clouds.catalog()), "commands": core.COMMAND_LABELS})
+        if a.action == "cloud-login":
+            # Uconnect / Leapmotor: e-mail + password (+ PIN) via stdin, checked by a real login
+            if not cloud_acc:
+                raise core.StellantisError("Dieses Konto meldet sich über die Stellantis-Anmeldeseite an")
+            sec = read_secret_input()
+            vehicles = clouds.login(cfg, cloud_acc["id"], sec.get("email"), sec.get("password"), sec.get("pin"))
+            if clouds.has_pin(cloud_acc["id"]) and not cfg.get("remote_commands"):
+                cfg = core.load_config()
+                cfg["remote_commands"] = True
+                core.save_config(cfg)
+            out({"ok": True, "vehicles": vehicles})
+        if a.action == "cloud-pin":
+            if not cloud_acc:
+                raise core.StellantisError("Nur für Uconnect- und Leapmotor-Konten")
+            sec = read_secret_input()
+            clouds.set_pin(cfg, cloud_acc["id"], sec.get("pin") or "")
+            if sec.get("pin"):
+                cfg = core.load_config()
+                cfg["remote_commands"] = True
+                core.save_config(cfg)
+            out({"ok": True, "pin": bool(sec.get("pin"))})
+        if a.action == "auth-url" and cloud_acc:
+            out({"ok": True, "cloud": clouds.cloud_of(cloud_acc), "url": "", "redirect": ""})
+        if a.action == "vehicles" and cloud_acc:
+            out({"ok": True, "vehicles": clouds.client(cfg, cloud_acc["id"]).vehicles()})
+        if a.action == "info" and cloud_acc:
+            out(dict(clouds.info(cloud_acc["id"]), ok=True, account=cloud_acc["id"], otp_installed=True,
+                     otp_message="", customer_id=False, mqtt_token=False, otp_used_24h=0))
+        if a.action in ("exchange", "sms-request", "otp-activate") and cloud_acc:
+            raise core.StellantisError("Für %s nicht nötig – Anmeldung mit E-Mail und Passwort"
+                                       % clouds.CLOUD_BRANDS[cloud_acc["brand"]]["label"])
         if a.action == "auth-url":
             cl = core.StellantisClient(cfg, a.account)
             out({"ok": True, "url": cl.authorize_url(), "redirect": cl.redirect_uri})
@@ -1648,7 +1762,7 @@ def main():
             accs = [core.account(cfg, a.account)] if a.account else core.accounts(cfg)
             rights = core.load_rights()
             for acc in accs:
-                if not core.logged_in(core.load_tokens(acc["id"])):
+                if clouds.is_cloud_account(acc) or not core.logged_in(core.load_tokens(acc["id"])):
                     continue
                 cl = core.StellantisClient(cfg, acc["id"])
                 vins = [v["vin"] for v in cl.vehicles()]
@@ -1711,7 +1825,7 @@ def main():
             vals = (state.get("values") or {}).get(vin) or {}
             if vals.get("latitude") is None or vals.get("longitude") is None:
                 raise core.StellantisError("Keine Position vorhanden – erst Fahrzeugdaten abrufen lassen")
-            g = core.Geocoder(cfg, core.StellantisClient(cfg, a.account).app.get("locale", "de").split("-")[0])
+            g = core.Geocoder(cfg, (clouds.client(cfg, cloud_acc["id"]) if cloud_acc else core.StellantisClient(cfg, a.account)).app.get("locale", "de").split("-")[0])
             res = g.diagnose(float(vals["latitude"]), float(vals["longitude"]))
             res["vin"] = vin
             res["current"] = {k: vals.get(k) for k in core.ADDRESS_KEYS}
@@ -1736,7 +1850,7 @@ def main():
         if a.action == "geocode-search":
             sec = read_secret_input()          # the address comes via stdin as well (no shell quoting issues)
             query = sec.get("q") or a.param or ""
-            g = core.Geocoder(cfg, core.StellantisClient(cfg, a.account).app.get("locale", "de").split("-")[0])
+            g = core.Geocoder(cfg, (clouds.client(cfg, cloud_acc["id"]) if cloud_acc else core.StellantisClient(cfg, a.account)).app.get("locale", "de").split("-")[0])
             out({"ok": True, "results": g.search(query, sec.get("countrycodes") or "")})
         if a.action == "ha-sync":
             st = ha_sync.sync(cfg.get("ha_sync_channel", "stable"), force=(a.param == "force"))
@@ -1765,7 +1879,8 @@ def main():
                       core.lock_file(acc_id)):
                 if os.path.exists(f):
                     os.remove(f)
-            if a.action == "logout" and not any(os.path.exists(core.otp_file(x["id"])) for x in core.accounts(cfg)):
+            if a.action == "logout" and not any(os.path.exists(core.otp_file(x["id"])) or clouds.has_pin(x["id"])
+                                                for x in core.accounts(cfg)):
                 cfg["remote_commands"] = False
                 core.save_config(cfg)
             out({"ok": True, "account": acc_id})
@@ -1860,11 +1975,17 @@ def main():
             # all accounts with login / remote state for the web UI
             res = []
             for acc in core.accounts(cfg):
+                if clouds.is_cloud_account(acc):
+                    ci = clouds.info(acc["id"])
+                    res.append(dict(acc, logged_in=ci["logged_in"], login_expired=ci["login_expired"],
+                                    otp_activated=ci["pin"], cloud=clouds.cloud_of(acc),
+                                    label=clouds.CLOUD_BRANDS[acc["brand"]]["label"]))
+                    continue
                 tok = core.load_tokens(acc["id"])
                 res.append(dict(acc, logged_in=core.logged_in(tok), login_expired=core.oauth_expired(tok),
                                 otp_activated=os.path.exists(core.otp_file(acc["id"])),
                                 label=brands.BRANDS.get(acc["brand"], {}).get("label", acc["brand"])))
-            out({"ok": True, "accounts": res, "brands": brands.catalog()})
+            out({"ok": True, "accounts": res, "brands": dict(brands.catalog(), **clouds.catalog())})
         out({"ok": False, "error": "Unbekannte Aktion %s" % a.action}, 2)
     except SystemExit:
         raise

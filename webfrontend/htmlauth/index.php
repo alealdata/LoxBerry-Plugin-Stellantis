@@ -219,6 +219,15 @@ Passende Vorlagen gibt es im Tab „Loxone“.<br><?=st_veh_legend($vehIds, $use
 <span class="st-iconprev"></span>
 <input type="text" style="max-width:340px" name="vehicles[<?=h($v['vin'])?>][map_icon_url]" value="<?=h($vc['map_icon_url'] ?? '')?>" placeholder="oder eigenes Bild (URL, z. B. Logo) – optional">
 </td></tr>
+<?php $ab = isset($state['abrp'][$v['vin']]) ? $state['abrp'][$v['vin']] : null; ?>
+<tr><td></td><td colspan="4" class="st-iconrow">
+<label style="display:inline"><input type="checkbox" data-role="none" name="vehicles[<?=h($v['vin'])?>][abrp_enabled]" value="1" <?=!empty($vc['abrp_enabled']) ? 'checked' : ''?>>
+<b>ABRP</b> (A Better Routeplanner) – Live-Daten senden</label>
+<input type="password" autocomplete="off" style="max-width:300px" name="vehicles[<?=h($v['vin'])?>][abrp_token]" value=""
+       placeholder="<?=!empty($vc['abrp_token']) ? 'Token gespeichert – leer lassen zum Behalten' : 'ABRP-Token (36 Zeichen)'?>">
+<?php if (!empty($vc['abrp_token'])): ?><label style="display:inline"><input type="checkbox" data-role="none" name="vehicles[<?=h($v['vin'])?>][abrp_clear]" value="1"> Token löschen</label><?php endif; ?>
+<span class="st-muted"><?=$ab ? ($ab['ok'] ? '✓ zuletzt gesendet ' . date('d.m. H:i', $ab['ts']) : '✗ ' . h($ab['text'])) : ''?></span>
+</td></tr>
 <?php endforeach; ?>
 </table>
 <label><input type="checkbox" name="use_vehicle_names" value="1" data-role="none" <?=!empty($cfg['use_vehicle_names']) ? 'checked' : ''?>> Namen statt VIN in MQTT-Topics, UDP und Loxone-Eingängen verwenden
@@ -599,6 +608,70 @@ Alle Fahrzeuge aller Konten erscheinen gemeinsam unter „Fahrzeuge“, in MQTT,
 Ein weiteres Konto ist nur für Fahrzeuge in einer <i>anderen</i> App nötig; mehrere Fahrzeuge in derselben App kommen automatisch.</p>
 </div>
 
+<?php $isCloud = !empty($brands[$accCur['brand']]['cloud']);
+      $cloudName = $isCloud && $brands[$accCur['brand']]['cloud'] === 'leapmotor' ? 'Leapmotor' : 'Uconnect';
+      $regionLabel = isset($brands[$accCur['brand']]['region_labels'][$accCur['country']]) ? $brands[$accCur['brand']]['region_labels'][$accCur['country']] : $accCur['country']; ?>
+<?php if ($isCloud): ?>
+<div class="st-card">
+<h3><span class="lg-sec">2</span>Anmelden: <?=h($accCur['name'] ?? $acc)?> (<?=h($brandLabel($accCur['brand']))?>, <?=h($regionLabel)?>)</h3>
+<?php if (!empty($info['logged_in'])): ?>
+<div class="lg-ok">✔ <b>Angemeldet</b><?=!empty($info['email']) ? ' als ' . h($info['email']) : ''?>.
+<?=!empty($info['pin']) ? 'PIN für Remote-Befehle gespeichert.' : 'Ohne PIN – Remote-Befehle sind aus.'?>
+<button class="st-btn" data-role="none" type="button" onclick="if(confirm('Dieses Konto abmelden und E-Mail, Passwort und PIN vom LoxBerry löschen?')) api('logout', {}, function(r){res(r,'Abgemeldet'); setTimeout(function(){location.reload()},800)})">Abmelden</button></div>
+<?php elseif (!empty($info['login_expired'])): ?>
+<div class="st-err" style="margin:8px 0"><b>Anmeldung abgelehnt:</b> <?=h($info['rejected_reason'] ?? '')?> – bitte unten E-Mail und Passwort neu eingeben.
+Bis dahin versucht das Plugin keine weitere Anmeldung (sonst kann der Hersteller das Konto sperren).</div>
+<?php endif; ?>
+<p>Die <?=h($brandLabel($accCur['brand']))?>-App (<?=$cloudName?>) hat keine Anmeldeseite mit Code wie die Stellantis-Apps (MyPeugeot, MyOpel …).
+Das Plugin meldet sich deshalb – wie die Home-Assistant-Integration – mit <b>E-Mail und Passwort der App</b> an.
+Beides wird nur auf diesem LoxBerry gespeichert (Datei nur für das Plugin lesbar, im Voll-Backup enthalten) und nur an den Hersteller geschickt.</p>
+<table class="st-t" style="max-width:600px">
+<tr><td><label for="cl_email">E-Mail der App</label></td><td><input type="email" id="cl_email" data-role="none" autocomplete="username" style="width:100%"></td></tr>
+<tr><td><label for="cl_pw">Passwort der App</label></td><td><input type="password" id="cl_pw" data-role="none" autocomplete="current-password" style="width:100%"
+    placeholder="<?=!empty($info['logged_in']) ? 'leer lassen = gespeichertes behalten' : ''?>"></td></tr>
+<tr><td><label for="cl_pin">PIN der App</label> <span class="st-muted">(optional)</span></td><td><input type="password" id="cl_pin" data-role="none" inputmode="numeric" autocomplete="off" maxlength="8" style="width:120px"
+    placeholder="<?=!empty($info['pin']) ? 'gespeichert' : '4-stellig'?>"> <span class="st-muted">nur für Remote-Befehle (Verriegeln, Klima …)</span></td></tr>
+</table>
+<p><button class="lg-big" data-role="none" type="button" onclick="cloudLogin()">🔑 Anmelden und prüfen</button>
+<?php if (!empty($info['logged_in'])): ?> <button class="st-btn" data-role="none" type="button" onclick="cloudPin()">Nur PIN speichern</button><?php endif; ?>
+<span id="cl_state" class="st-muted"></span></p>
+<?php if ($cloudName === 'Leapmotor'): ?>
+<p class="st-muted">Leapmotor verlangt für die Anmeldung das Zertifikat der offiziellen App. Wie in Home Assistant lädt das Plugin es bei der ersten
+Anmeldung einmal von GitHub (<code>markoceri/leapmotor-certs</code>) und speichert es auf dem LoxBerry.
+Benötigt das Paket <code>python3-cryptography</code> (wird mit dem Plugin installiert).</p>
+<?php else: ?>
+<p class="st-muted">Region = die App, mit der das Fahrzeug verbunden ist (Europa: „My Uconnect“, „Jeep“, „Alfa Romeo“, „Maserati Connect“).
+Die Uconnect-Cloud liefert immer den zuletzt vom Fahrzeug gesendeten Stand – das Plugin fragt sie alle 5 Minuten ab.</p>
+<?php endif; ?>
+</div>
+<script>
+function cloudLogin() {
+    var email = $('#cl_email').val().trim(), pw = $('#cl_pw').val(), pin = $('#cl_pin').val().trim();
+    if (!email) { $('#cl_state').html('<span class="st-err">Bitte die E-Mail-Adresse eingeben.</span>'); return; }
+    if (pin && !/^\d{4,8}$/.test(pin)) { $('#cl_state').html('<span class="st-err">Die PIN besteht aus 4–8 Ziffern.</span>'); return; }
+    $('#cl_state').text('Anmeldung läuft … (bis zu 1 Minute)');
+    api('cloud-login', {email: email, password: pw, pin: pin}, function (r) {
+        if (r.ok) {
+            $('#cl_pw, #cl_pin').val('');
+            $('#cl_state').html('<span class="st-ok"><b>✔ Angemeldet – ' + (r.vehicles ? r.vehicles.length : 0) + ' Fahrzeug(e) gefunden.</b></span>');
+            showMsg(true, 'Angemeldet – die Daten erscheinen in etwa einer Minute im Tab Fahrzeuge.');
+            setTimeout(function () { location.reload(); }, 2500);
+        } else {
+            $('#cl_state').html('<span class="st-err">' + $('<i>').text(r.error || 'Fehler').html() + '</span>');
+        }
+    });
+}
+function cloudPin() {
+    var pin = $('#cl_pin').val().trim();
+    if (pin && !/^\d{4,8}$/.test(pin)) { $('#cl_state').html('<span class="st-err">Die PIN besteht aus 4–8 Ziffern.</span>'); return; }
+    api('cloud-pin', {pin: pin}, function (r) {
+        res(r, pin ? 'PIN gespeichert – Remote-Befehle sind aktiv.' : 'PIN gelöscht.');
+        if (r.ok) setTimeout(function () { location.reload(); }, 1200);
+    });
+}
+$('#cl_pw, #cl_pin').on('keydown', function (e) { if (e.key === 'Enter') cloudLogin(); });
+</script>
+<?php else: ?>
 <div class="st-card">
 <h3><span class="lg-sec">2</span>Anmelden: <?=h($accCur['name'] ?? $acc)?> (<?=h($brandLabel($accCur['brand']))?>, <?=h($accCur['country'])?>)</h3>
 <?php if (!empty($info['logged_in'])): ?>
@@ -728,6 +801,7 @@ Hier einfügen – fertig:
 </details>
 </div>
 
+<?php endif; ?>
 <script>
 function lgDone(n) { $('#lgs' + n).addClass('done'); }
 // browser choice: shows the matching keys / developer tool in steps 2 and 3 (auto-detected, remembered)
@@ -886,7 +960,8 @@ function accFill(row) {
     }
     var cur = c.val() || c.data('cur');
     c.empty();
-    ((BRANDS[b.val()] || {}).countries || []).forEach(function (cc) { c.append($('<option>').val(cc).text(cc).prop('selected', cc == cur)); });
+    var bi = BRANDS[b.val()] || {}, rl = bi.region_labels || {};
+    (bi.countries || []).forEach(function (cc) { c.append($('<option>').val(cc).text(rl[cc] || cc).prop('selected', cc == cur)); });
 }
 $('#acctable tr[data-id]').each(function () { accFill($(this)); });
 $('#acctable').on('change', '.acc-brand', function () { accFill($(this).closest('tr')); });
@@ -916,6 +991,19 @@ $accSt = array();
 foreach ((isset($state['accounts']) ? $state['accounts'] : array()) as $as_) if ($as_['id'] === $acc) $accSt = $as_;
 $state['remote_connected'] = !empty($accSt['remote_connected']);
 $state['remote_status'] = isset($accSt['remote_status']) ? $accSt['remote_status'] : ($state['remote_status'] ?? ''); ?>
+<?php if (!empty($info['cloud'])): ?>
+<div class="st-card">
+<h3>Remote-Befehle (Verriegeln, Klimatisierung, Hupe …)</h3>
+<p>Bei diesem Konto laufen Remote-Befehle direkt über die Hersteller-Cloud (wie in Home Assistant) – ohne SMS und ohne Geräte-Registrierung.
+Nötig ist nur die <b>PIN der App</b>, die im Tab <a href="index.php?tab=login&amp;acc=<?=h($acc)?>" data-ajax="false">Anmeldung</a> gespeichert wird.
+Welche Befehle ein Fahrzeug kann, meldet der Hersteller; das Plugin schickt nur diese.</p>
+<table class="st-t">
+<tr><td>Angemeldet</td><td><?=!empty($info['logged_in']) ? '<span class="st-ok">ja</span>' : '<span class="st-err">nein</span>'?></td></tr>
+<tr><td>PIN gespeichert</td><td><?=!empty($info['pin']) ? '<span class="st-ok">ja</span>' : 'nein'?></td></tr>
+<tr><td>Remote-Befehle</td><td><?=!empty($cfg['remote_commands']) ? '<span class="st-ok">aktiv</span> <button class="st-btn" onclick="setRemote(0)">deaktivieren</button>' : 'inaktiv' . (!empty($info['pin']) ? ' <button class="st-btn" onclick="setRemote(1)">aktivieren</button>' : '')?></td></tr>
+</table>
+</div>
+<?php else: ?>
 <div class="st-card">
 <h3>Remote-Befehle (Verriegeln, Laden, Klimatisierung, Hupe, Licht …)</h3>
 <p>Remote-Befehle laufen wie in der HA-Integration über den Stellantis-MQTT-Server. Dafür muss das Plugin einmalig
@@ -948,6 +1036,7 @@ Das klappt auch schon vor der Geräte-Aktivierung, damit du siehst, ob sich die 
 <p><button class="st-btn" type="button" data-role="none" onclick="rightsCheck()">Jetzt beim Hersteller prüfen</button>
 <span class="st-muted">✓ freigeschaltet · ✗ laut Abo nicht verfügbar · ? unbekannt (noch nicht geprüft oder vom Hersteller nicht gemeldet)</span></p>
 </div>
+<?php endif; ?>
 <script>
 function rightsChips(r) {
     if (!r || !r.known) return '<span class="rg unk">? noch nicht geprüft' + (r && r.error ? ' – ' + $('<i>').text(r.error).html() : '') + '</span>';

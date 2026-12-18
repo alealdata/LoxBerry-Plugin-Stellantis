@@ -1299,7 +1299,7 @@ def map_status(st, country="", maintenance=None, battery_correction=False, previ
     v["position_updated"] = parse_iso(_dig(st, "lastPosition", "properties", "createdAt"))
 
     # --- maintenance
-    m = maintenance or {}
+    m = maintenance or st.get("maintenance") or {}     # Uconnect: part of the status (clouds.py)
     v["mileage_before_maintenance"] = m.get("mileageBeforeMaintenance")
     v["days_before_maintenance"] = m.get("daysBeforeMaintenance")
 

@@ -48,6 +48,7 @@ ol.steps > li::before { content:counter(s); position:absolute; left:0; top:8px; 
 <a href="#anmeldung">3. Anmeldung (Login)</a>
 <a href="#manuell"><b>3.1 Anmeldung mit F12 – ausführlich</b></a>
 <a href="#konten">4. Mehrere Konten / Marken</a>
+<a href="#cloud"><b>4a. Fiat, Jeep, Alfa Romeo … und Leapmotor</b></a>
 <a href="#remote">5. Fernbefehle (Remote)</a>
 <a href="#fahrzeuge">6. Tab Fahrzeuge</a>
 <a href="#fahrtenbuch">7. Fahrtenbuch &amp; Routen</a>
@@ -56,6 +57,7 @@ ol.steps > li::before { content:counter(s); position:absolute; left:0; top:8px; 
 <a href="#karte">10. Karte &amp; Werteseite (Links)</a>
 <a href="#einstellungen">11. Einstellungen</a>
 <a href="#limits">11a. Abfragebeschränkungen</a>
+<a href="#abrp">11b. ABRP (A Better Routeplanner)</a>
 <a href="#backup">12. Backup</a>
 <a href="#hasync">13. Abgleich mit Home Assistant</a>
 <a href="#fehler">14. Fehlersuche &amp; FAQ</a>
@@ -65,7 +67,8 @@ ol.steps > li::before { content:counter(s); position:absolute; left:0; top:8px; 
 <!-- ======================================================================= -->
 <section id="ueberblick">
 <h2>1. Überblick</h2>
-<p>Das Plugin holt die Daten deiner Fahrzeuge aus den Stellantis-Apps (MyPeugeot, MyCitroën, MyDS, MyOpel, MyVauxhall)
+<p>Das Plugin holt die Daten deiner Fahrzeuge aus den Stellantis-Apps (MyPeugeot, MyCitroën, MyDS, MyOpel, MyVauxhall),
+aus der Uconnect-Cloud (Fiat, Jeep, Alfa Romeo, Maserati, Chrysler, Dodge, Ram) und von Leapmotor
 und stellt sie in Loxone bereit. Es orientiert sich an der Home-Assistant-Integration
 <a href="https://github.com/andreadegiovine/homeassistant-stellantis-vehicles" target="_blank">homeassistant-stellantis-vehicles</a>.</p>
 <ul>
@@ -213,6 +216,27 @@ Bei <b>Edge</b> fragt der Browser beim ersten Öffnen der Entwicklertools eventu
 <p>Tab <b>Anmeldung</b> → „1. Konto (Marken-App) festlegen“: in der letzten Zeile Name, App/Marke und Land wählen → <b>+ Weiteres Konto</b>. Das neue Konto ist danach ausgewählt und wird unter „2. Anmelden“ angemeldet; ein anderes Konto wählt man mit „Dieses Konto anmelden“.
 Jedes Konto hat eigene Anmeldung, eigenes Remote-Gerät und eigene gespeicherte Zugangsdaten. Alle Fahrzeuge erscheinen gemeinsam in allen Ansichten;
 Befehle laufen automatisch über das Konto des Fahrzeugs. Fällt ein Konto aus, laufen die anderen weiter.</p>
+</section>
+
+<section id="cloud">
+<h2>4a. Fiat, Jeep, Alfa Romeo, Maserati, Chrysler, Dodge, Ram und Leapmotor</h2>
+<p>Diese Marken nutzen nicht die Stellantis-Anmeldung mit Code, sondern – wie in der Home-Assistant-Integration – <b>E-Mail und Passwort der App</b>:</p>
+<ol class="steps">
+<li>Tab <b>Anmeldung</b> → „1. Konto festlegen“: Marke (z. B. <i>Fiat (Uconnect)</i>) und <b>Region</b> wählen (Europa, USA, Kanada …) → Speichern.</li>
+<li>Unter „2. Anmelden“ E-Mail und Passwort der App eingeben, optional die <b>PIN der App</b> (nur für Remote-Befehle) → <b>Anmelden und prüfen</b>.</li>
+<li>Das Plugin meldet sich sofort an und zeigt, wie viele Fahrzeuge es gefunden hat. Ist die Anmeldung falsch, bleiben die bisherigen Daten gespeichert.</li>
+</ol>
+<ul>
+<li><b>Uconnect</b> (Fiat, Jeep, Alfa Romeo, Maserati, Chrysler, Dodge, Ram): Abfrage alle 5 Minuten. Die Cloud liefert den zuletzt vom Fahrzeug gemeldeten Stand.
+Befehle: ver-/entriegeln, Hupe+Licht, Licht, Klimatisierung, Laden starten, Fahrzeug aufwecken (Daten aktualisieren) – je nachdem, was der Hersteller für das Fahrzeug freigibt.</li>
+<li><b>Leapmotor</b> (z. B. T03, C10, B10): Abfrage alle 2 Minuten. Befehle: ver-/entriegeln, Fahrzeug finden (Hupe), Klimatisierung, Akku-Vorwärmung.
+Für die Anmeldung braucht Leapmotor das Zertifikat der offiziellen App: das Plugin lädt es – wie Home Assistant – bei der ersten Anmeldung einmal von GitHub
+(<code>markoceri/leapmotor-certs</code>).</li>
+<li>Remote-Befehle brauchen hier <b>keine SMS</b> – nur die gespeicherte PIN. Der Tab „Remote-Befehle“ zeigt den Stand.</li>
+<li>Wird die Anmeldung vom Hersteller abgelehnt (Passwort geändert), versucht das Plugin es nicht weiter, bis du neue Daten eingibst – sonst könnte das Konto gesperrt werden.</li>
+</ul>
+<div class="note"><b>Speicherung:</b> E-Mail, Passwort und PIN dieser Konten liegen auf dem LoxBerry in einer Datei, die nur das Plugin lesen kann,
+und gehen nur an den Hersteller. Sie sind im <b>Voll-Backup</b> enthalten. „Abmelden“ löscht sie.</div>
 </section>
 
 <!-- ======================================================================= -->
@@ -416,6 +440,18 @@ Erscheint noch das alte Logo, hält der Browser es im Zwischenspeicher → Seite
 </section>
 
 <!-- ======================================================================= -->
+<section id="abrp">
+<h2>11b. ABRP (A Better Routeplanner)</h2>
+<p>Das Plugin kann – wie die Home-Assistant-Integration – Live-Daten (Ladestand, Laden/Schnellladen, Position, Geschwindigkeit, Außentemperatur,
+km-Stand, Reichweite, Akkuzustand) an <a href="https://abetterrouteplanner.com" target="_blank">ABRP</a> senden. So plant ABRP Routen mit dem echten Ladestand.</p>
+<ol class="steps">
+<li>In ABRP das Fahrzeug öffnen → <b>Live-Daten</b> → „Generic“ bzw. „Token“ wählen → <b>Token</b> (36 Zeichen) kopieren.</li>
+<li>Im Plugin Tab <b>Einstellungen</b> → Abschnitt Fahrzeuge → beim Fahrzeug <b>ABRP</b> anhaken, Token einfügen → Speichern.</li>
+</ol>
+<p>Gesendet wird bei jeder neuen Abfrage des Fahrzeugs. Neben dem Feld steht, wann zuletzt erfolgreich gesendet wurde oder warum nicht.
+Das Token wird nach dem Speichern nicht mehr angezeigt; „Token löschen“ entfernt es.</p>
+</section>
+
 <section id="backup">
 <h2>12. Backup</h2>
 <p>Einstellungen → Backup: <b>Einstellungen</b> (ohne Anmeldedaten) oder <b>Vollständig</b> (inkl. Anmeldungen und Remote-Geräte – sicher aufbewahren!) herunterladen;
@@ -463,14 +499,16 @@ das OTP-Modul sowie geänderte Server, API-Pfade und MQTT-Topics. Kanal „stabi
 <section id="datenschutz">
 <h2>15. Datenschutz &amp; Hinweise</h2>
 <ul>
-<li>Alle Daten bleiben auf deinem LoxBerry. Externe Dienste: Stellantis-Server, OpenStreetMap (Adresse, Kartenbilder), GitHub (HA-Abgleich). Dein Passwort gibst du nur auf der offiziellen Login-Seite ein – das Plugin speichert es nicht.</li>
+<li>Alle Daten bleiben auf deinem LoxBerry. Externe Dienste: Stellantis-Server, OpenStreetMap (Adresse, Kartenbilder), GitHub (HA-Abgleich). Bei den Stellantis-Apps (MyPeugeot … MyOpel) gibst du dein Passwort nur auf der offiziellen Login-Seite ein – das Plugin speichert es nicht.
+Bei Uconnect- und Leapmotor-Konten speichert das Plugin E-Mail, Passwort und PIN auf dem LoxBerry (siehe 4a). Bei ABRP gehen die Live-Daten an ABRP (Iternio).</li>
 <li>Vollständige Backups enthalten die Anmelde-Tokens – sicher aufbewahren.</li>
 <li>Karte und Werteseite sind per Link ohne Login erreichbar – den Lese-Schlüssel nur an vertrauenswürdige Personen weitergeben.</li>
 <li>Das Fahrtenbuch ist nicht manipulationssicher und ersetzt kein steuerlich anerkanntes Fahrtenbuch.</li>
 </ul>
 </section>
 
-<p style="color:var(--muted);font-size:13px;text-align:center">LoxBerry-Plugin „Stellantis Vehicles“ · MIT-Lizenz · basiert auf homeassistant-stellantis-vehicles (MIT)</p>
+<p style="color:var(--muted);font-size:13px;text-align:center">LoxBerry-Plugin „Stellantis Vehicles“ · MIT-Lizenz · basiert auf homeassistant-stellantis-vehicles (MIT) · Uconnect-Anbindung nach py-uconnect (Apache-2.0) ·
+Leapmotor-Anbindung nach kerniger/leapmotor-ha und markoceri/leapmotor-api (MIT)</p>
 </div>
 </body>
 </html>

@@ -1,6 +1,7 @@
 # LoxBerry-Plugin „Stellantis Vehicles“
 
-Bindet Fahrzeuge der Stellantis-Apps **MyPeugeot, MyCitroën, MyDS, MyOpel und MyVauxhall** in LoxBerry/Loxone ein.
+Bindet Fahrzeuge der Stellantis-Apps **MyPeugeot, MyCitroën, MyDS, MyOpel und MyVauxhall**, der Uconnect-Marken
+**Fiat, Jeep, Alfa Romeo, Maserati, Chrysler, Dodge, Ram** sowie von **Leapmotor** in LoxBerry/Loxone ein.
 Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
 [homeassistant-stellantis-vehicles](https://github.com/andreadegiovine/homeassistant-stellantis-vehicles) (MIT).
 
@@ -63,6 +64,19 @@ Verbindung zum Stellantis-MQTT. Alle Fahrzeuge aller Konten erscheinen gemeinsam
 Werteseite und Vorlagen; Befehle laufen automatisch über das Konto des Fahrzeugs. Fällt ein Konto aus, laufen die anderen weiter.
 Bestehende Installationen werden automatisch zum ersten Konto – keine neue Anmeldung nötig.
 
+## Fiat, Jeep, Alfa Romeo … und Leapmotor
+
+Wie in der HA-Integration melden sich diese Konten mit **E-Mail, Passwort und optional der PIN der App** an
+(Tab Anmeldung, nach Wahl von Marke und Region). Die Zugangsdaten werden auf dem LoxBerry gespeichert (Datei 0600, im Voll-Backup).
+Uconnect wird alle 5 min, Leapmotor alle 2 min abgefragt; Remote-Befehle brauchen nur die PIN, keine SMS.
+Leapmotor lädt bei der ersten Anmeldung das App-Zertifikat von `markoceri/leapmotor-certs` und braucht `python3-cryptography`.
+Eine abgelehnte Anmeldung wird nicht wiederholt, bis neue Daten eingegeben werden.
+
+## ABRP
+
+Pro Fahrzeug unter Einstellungen → Fahrzeuge: ABRP anhaken und das Token (36 Zeichen) aus der ABRP-App eintragen.
+Das Plugin sendet bei jeder Abfrage Ladestand, Laden/DC, Position, Tempo, Außentemperatur, km-Stand, Reichweite und SoH.
+
 ## Backup
 
 Einstellungen → „Backup“: Download als ZIP – „Einstellungen“ (ohne Anmeldedaten) oder „Vollständig“ (inkl. Anmeldungen,
@@ -119,6 +133,9 @@ Einstellungen, Anmeldung, Orte und Fahrtenbuch bleiben bei jedem Update erhalten
 
 ## Hinweise
 
+- Uconnect-Anbindung portiert nach [py-uconnect](https://github.com/hass-uconnect/py-uconnect) (Apache-2.0),
+  Leapmotor nach [kerniger/leapmotor-ha](https://github.com/kerniger/leapmotor-ha) / [markoceri/leapmotor-api](https://github.com/markoceri/leapmotor-api) (MIT),
+  jeweils über die HA-Integration. Lizenzen gelten für die übernommenen Teile.
 - Inoffiziell, keine Verbindung zu Stellantis. API-Änderungen können das Plugin jederzeit unbrauchbar machen.
 - Stellantis begrenzt SMS/OTP-Anfragen (ca. 6 pro Tag). Das MQTT-Token wird per Refresh-Token verlängert, OTP nur bei Bedarf.
 - Das inwebo-OTP-Modul (für Remote-Befehle nötig) wird bei der Installation aus dem HA-Repository geladen
@@ -133,6 +150,7 @@ plugin.cfg                 Plugin-Metadaten
 bin/stellantis.py          Daemon + CLI (wird von der Weboberfläche aufgerufen)
 bin/stellantis_core.py     OAuth, REST-API, OTP/MQTT-Token, Statusmapping, Befehle
 bin/brands.py              Marken/Länder/Client-IDs
+bin/clouds.py              Uconnect (Fiat, Jeep …) und Leapmotor, ABRP
 bin/stellantis.sh          start|stop|restart|status
 daemon/daemon              Start beim Booten
 cron/cron.01min            Watchdog (startet den Daemon neu, falls er nicht läuft)

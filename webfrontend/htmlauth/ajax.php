@@ -50,14 +50,21 @@ switch ($a) {
             foreach ($_POST['vehicles'] as $vin => $v) {
                 $vin = preg_replace('/[^A-Z0-9]/', '', strtoupper($vin));
                 $name = isset($v['name']) ? trim(preg_replace('/[\x00-\x1f<>"\'\\\\\/]/u', '', $v['name'])) : '';
-                $cfg['vehicles'][$vin] = array(
+                $old = isset($cfg['vehicles'][$vin]) && is_array($cfg['vehicles'][$vin]) ? $cfg['vehicles'][$vin] : array();
+                // ABRP: an empty token field keeps the stored token (the page never shows it)
+                $tok = isset($v['abrp_token']) ? trim($v['abrp_token']) : '';
+                $abrpTok = preg_match('/^[0-9a-fA-F-]{36}$/', $tok) ? $tok : (isset($old['abrp_token']) ? $old['abrp_token'] : '');
+                if (!empty($v['abrp_clear'])) $abrpTok = '';
+                $cfg['vehicles'][$vin] = array_merge($old, array(
+                    'abrp_token' => $abrpTok,
+                    'abrp_enabled' => !empty($v['abrp_enabled']) && $abrpTok !== '',
                     'name' => $substr40($name),
                     'charge_limit' => max(0, min(100, intval(isset($v['charge_limit']) ? $v['charge_limit'] : 0))),
                     'charge_time' => preg_match('/^\d{1,2}:\d{2}$/', isset($v['charge_time']) ? $v['charge_time'] : '') ? $v['charge_time'] : '22:00',
                     'map_icon' => isset($v['map_icon']) ? substr(preg_replace('/[^a-z]/', '', $v['map_icon']), 0, 20) : 'car',
                     'map_color' => (isset($v['map_color']) && preg_match('/^#[0-9a-fA-F]{6}$/', $v['map_color'])) ? $v['map_color'] : '#1f3a5f',
                     'map_icon_url' => (isset($v['map_icon_url']) && preg_match('#^(https?://|/)[^"\'<>\s]*$#i', trim($v['map_icon_url']))) ? trim($v['map_icon_url']) : '',
-                );
+                ));
             }
         }
         st_save_config($cfg);
@@ -76,7 +83,9 @@ switch ($a) {
         $brand = $p('brand');
         $country = strtoupper($p('country'));
         $name = trim(preg_replace('/[\x00-\x1f<>"\\\\]/u', '', $p('name')));
-        if (!preg_match('/^My[A-Za-z]{2,20}$/', $brand) || !preg_match('/^[A-Z]{2}$/', $country)) {
+        // PSA apps: MyPeugeot … + country code; Uconnect / Leapmotor: brand + region (EU, US, USCA, ASIA …)
+        if (!preg_match('/^(My[A-Za-z]{2,20}|Fiat|Jeep|AlfaRomeo|Maserati|Chrysler|Dodge|Ram|Leapmotor)$/', $brand)
+            || !preg_match('/^[A-Z]{2,6}$/', $country)) {
             echo json_encode(array('ok' => false, 'error' => 'Marke oder Land ungültig'));
             break;
         }
@@ -385,6 +394,18 @@ switch ($a) {
         break;
     case 'exchange':
         echo json_encode(st_cli('exchange', array('code' => $p('code'), 'account' => $acc)));
+        st_daemon('restart');
+        break;
+    case 'cloud-login':                // Uconnect / Leapmotor: e-mail + password (+ PIN), checked by a real login
+        // password and PIN untrimmed and only via stdin (never on the command line)
+        $pw = isset($_POST['password']) ? (string)$_POST['password'] : '';
+        $r = st_cli_secret('cloud-login', array('email' => $p('email'), 'password' => $pw, 'pin' => $p('pin')),
+                           array('account' => $acc));
+        echo json_encode($r);
+        if (!empty($r['ok'])) st_daemon('restart');
+        break;
+    case 'cloud-pin':
+        echo json_encode(st_cli_secret('cloud-pin', array('pin' => $p('pin')), array('account' => $acc)));
         st_daemon('restart');
         break;
     case 'otp-activate':
