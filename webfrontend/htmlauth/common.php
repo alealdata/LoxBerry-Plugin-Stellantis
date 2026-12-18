@@ -99,6 +99,23 @@ function st_accounts($cfg) {
 }
 
 // validated account id from a request (falls back to the first account)
+// Accounts whose login Stellantis rejected (invalid_grant). Read straight from the token files
+// (no Python start), so every tab can show it. Same file names as stellantis_core._acc_file().
+function st_expired_logins($accs) {
+    $out = array();
+    foreach ($accs as $a) {
+        $id = isset($a['id']) ? (string)$a['id'] : '';
+        $f = LBPDATADIR . '/' . (($id === '' || $id === 'main') ? 'tokens.json'
+                                 : 'tokens_' . preg_replace('/[^a-z0-9]/', '', strtolower($id)) . '.json');
+        $t = json_decode((string)@file_get_contents($f), true);
+        if (is_array($t) && !empty($t['oauth']['expired'])) {
+            $a['expired_at'] = (int)$t['oauth']['expired'];
+            $out[] = $a;
+        }
+    }
+    return $out;
+}
+
 function st_account_id($cfg, $id) {
     foreach (st_accounts($cfg) as $a) if ($a['id'] === $id) return $id;
     $all = st_accounts($cfg);

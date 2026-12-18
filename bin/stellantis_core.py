@@ -182,6 +182,21 @@ class AuthError(StellantisError):
     """Re-login required."""
 
 
+AUTH_EXPIRED_TEXT = "Anmeldung abgelaufen – bitte im Tab Anmeldung neu anmelden"
+
+
+def oauth_expired(tok):
+    """True once Stellantis rejected the refresh token (invalid_grant). Set by
+    StellantisClient._refresh_oauth(); a new login replaces tok['oauth'] and clears it."""
+    return bool((tok.get("oauth") or {}).get("expired"))
+
+
+def logged_in(tok):
+    """Usable login: a refresh token that Stellantis has not rejected yet."""
+    oauth = tok.get("oauth") or {}
+    return bool(oauth.get("refresh_token")) and not oauth.get("expired")
+
+
 class RateLimited(StellantisError):
     """Stellantis answered HTTP 429 or the plugin's own limits were reached; pause until `until`."""
 
@@ -666,17 +681,35 @@ class StellantisClient:
         LOG.info("OAuth-Login erfolgreich")
         return True
 
+    def _refresh_oauth(self, tok):
+        """Refresh the OAuth token (caller holds the token lock). A refresh token rejected with
+        invalid_grant is dead for good: mark it, so no further requests go to Stellantis until
+        the user logs in again (exchange_code() replaces tok['oauth'] and drops the mark)."""
+        oauth = tok["oauth"]
+        if oauth.get("expired"):
+            raise AuthError(AUTH_EXPIRED_TEXT)
+        LOG.info("OAuth-Token wird erneuert")
+        try:
+            data = self._token_request({"grant_type": "refresh_token", "refresh_token": oauth["refresh_token"]})
+        except AuthError:
+            oauth["expired"] = now_ts()
+            save_tokens(tok, self.acc_id)
+            LOG.warning("Stellantis hat die Anmeldung abgelehnt (invalid_grant) – keine weiteren Versuche "
+                        "bis zur neuen Anmeldung im Tab Anmeldung")
+            raise AuthError(AUTH_EXPIRED_TEXT)
+        self._store_oauth(tok, data)
+        save_tokens(tok, self.acc_id)
+
     def access_token(self, force_refresh=False):
         with token_lock(self.acc_id):
             tok = load_tokens(self.acc_id)
             oauth = tok.get("oauth")
             if not oauth or not oauth.get("refresh_token"):
                 raise AuthError("Nicht angemeldet")
+            if oauth.get("expired"):
+                raise AuthError(AUTH_EXPIRED_TEXT)
             if force_refresh or oauth.get("expires_at", 0) - 300 < now_ts():
-                LOG.info("OAuth-Token wird erneuert")
-                data = self._token_request({"grant_type": "refresh_token", "refresh_token": oauth["refresh_token"]})
-                self._store_oauth(tok, data)
-                save_tokens(tok, self.acc_id)
+                self._refresh_oauth(tok)
             return tok["oauth"]["access_token"]
 
     # ---- REST -------------------------------------------------------------
@@ -894,10 +927,10 @@ class StellantisClient:
         oauth = tok.get("oauth")
         if not oauth or not oauth.get("refresh_token"):
             raise AuthError("Nicht angemeldet")
+        if oauth.get("expired"):
+            raise AuthError(AUTH_EXPIRED_TEXT)
         if oauth.get("expires_at", 0) - 300 < now_ts():
-            data = self._token_request({"grant_type": "refresh_token", "refresh_token": oauth["refresh_token"]})
-            self._store_oauth(tok, data)
-            save_tokens(tok, self.acc_id)
+            self._refresh_oauth(tok)
         return tok["oauth"]["access_token"]
 
 

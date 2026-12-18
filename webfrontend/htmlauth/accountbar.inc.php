@@ -10,7 +10,9 @@ if (empty($noAccBar)):
 <b>Konto:</b>
 <?php foreach ($accs as $a_):
     $s_ = isset($accState[$a_['id']]) ? $accState[$a_['id']] : array();
-    $badge = !empty($s_['logged_in']) ? '<span class="st-ok" title="angemeldet">●</span>' : '<span class="st-err" title="nicht angemeldet">●</span>';
+    $badge = !empty($s_['logged_in']) ? '<span class="st-ok" title="angemeldet">●</span>'
+           : (!empty($s_['login_expired']) ? '<span class="st-err" title="Anmeldung abgelaufen">● abgelaufen</span>'
+                                           : '<span class="st-err" title="nicht angemeldet">●</span>');
 ?>
 <a data-ajax="false" class="st-btn<?=$a_['id'] === $acc ? ' st-acc-cur' : ''?>" href="index.php?tab=<?=h($tab)?>&amp;acc=<?=h($a_['id'])?>">
 <?=$badge?> <?=h(isset($a_['name']) ? $a_['name'] : $a_['id'])?> <span class="st-muted">(<?=h($brandLabel($a_['brand']))?> <?=h($a_['country'])?>)</span></a>

@@ -182,6 +182,10 @@ class RemoteLink:
         tok = core.load_tokens(self.acc_id)
         if not tok.get("oauth"):
             return
+        if core.oauth_expired(tok):
+            # login rejected by Stellantis: wait (only reads the token file) until the user logs in again
+            self.set_status(core.AUTH_EXPIRED_TEXT)
+            return
         if not os.path.exists(core.otp_file(self.acc_id)):
             if tok.get("customer_id"):
                 self.set_status("Gerät nicht aktiviert – unter 'Remote-Befehle' SMS-Code und PIN eingeben")
@@ -193,6 +197,11 @@ class RemoteLink:
             token = self.d.get_client(self.acc_id).mqtt_token()
         except core.OtpLimitError as e:
             self.retry_at = time.time() + 3600
+            self.set_status(str(e))
+            LOG.error("[%s] MQTT-Token: %s", self.name(), e)
+            return
+        except core.AuthError as e:
+            # no OTP was used; ensure() waits for the new login (see oauth_expired above)
             self.set_status(str(e))
             LOG.error("[%s] MQTT-Token: %s", self.name(), e)
             return
@@ -301,7 +310,8 @@ class RemoteLink:
                 LOG.error("[%s] MQTT-Token erneuern: %s", self.name(), e)
                 self.set_status("MQTT-Token erneuern fehlgeschlagen: %s" % e)
                 self.stop()
-                self.retry_at = time.time() + 1800
+                # expired login: ensure() waits for the new login and reconnects right after it
+                self.retry_at = 0 if isinstance(e, core.AuthError) else time.time() + 1800
                 self.refresh_needed = False
                 return
             self.refresh_needed = False
@@ -991,8 +1001,14 @@ class Daemon:
             acc_id = acc["id"]
             name = acc.get("name") or acc_id
             try:
-                if not core.load_tokens(acc_id).get("oauth"):
+                tok = core.load_tokens(acc_id)
+                if not tok.get("oauth"):
                     self.acc_errors[acc_id] = "Nicht angemeldet – bitte im Plugin unter 'Anmeldung' einloggen"
+                    auth_failed.append(acc_id)
+                    continue
+                if core.oauth_expired(tok):
+                    # no request to Stellantis until the user logs in again
+                    self.acc_errors[acc_id] = core.AUTH_EXPIRED_TEXT
                     auth_failed.append(acc_id)
                     continue
                 self.poll_account(acc_id)
@@ -1002,7 +1018,8 @@ class Daemon:
                 # Stellantis answered 429 (or our own limit): skip this account until the pause ends
                 self.acc_errors[acc_id] = str(e)
             except core.AuthError as e:
-                self.acc_errors[acc_id] = "Anmeldung abgelaufen – bitte im Tab Anmeldung neu anmelden (%s)" % e
+                self.acc_errors[acc_id] = (core.AUTH_EXPIRED_TEXT if str(e) == core.AUTH_EXPIRED_TEXT
+                                           else "%s (%s)" % (core.AUTH_EXPIRED_TEXT, e))
                 auth_failed.append(acc_id)
             except Exception as e:  # noqa: BLE001
                 self.acc_errors[acc_id] = "Abfrage fehlgeschlagen: %s" % e
@@ -1450,10 +1467,15 @@ class Daemon:
                 except core.AuthError as e:
                     if not self.error:
                         self.set_error("Anmeldung nötig: %s" % e)
-                    self.next_poll = time.time() + 300
+                    # no login / rejected login: poll() only reads the token files (no request to
+                    # Stellantis), so check every minute and pick up a new login quickly
+                    self.next_poll = time.time() + 60
                 except Exception as e:  # noqa: BLE001
                     backoff = min(backoff + 1, 5)
-                    self.set_error("Abfrage fehlgeschlagen: %s" % e)
+                    msg = str(e)
+                    if not msg.startswith("Abfrage fehlgeschlagen"):    # poll() may have prefixed it already
+                        msg = "Abfrage fehlgeschlagen: %s" % msg
+                    self.set_error(msg)
                     self.next_poll = time.time() + (60, 120, 300, 600, 900)[backoff - 1]
                 self.write_state()
             if time.time() >= self.remote_check_at:      # token file etc. only every 5 s, not every second
@@ -1626,7 +1648,7 @@ def main():
             accs = [core.account(cfg, a.account)] if a.account else core.accounts(cfg)
             rights = core.load_rights()
             for acc in accs:
-                if not core.load_tokens(acc["id"]).get("oauth"):
+                if not core.logged_in(core.load_tokens(acc["id"])):
                     continue
                 cl = core.StellantisClient(cfg, acc["id"])
                 vins = [v["vin"] for v in cl.vehicles()]
@@ -1655,7 +1677,8 @@ def main():
             tok = core.load_tokens(acc_id)
             otp_ok, otp_msg = core.otp_status()
             out({"ok": True,
-                 "logged_in": bool(tok.get("oauth")),
+                 "logged_in": core.logged_in(tok),
+                 "login_expired": core.oauth_expired(tok),
                  "oauth_expires": (tok.get("oauth") or {}).get("expires_at"),
                  "customer_id": bool(tok.get("customer_id")),
                  "otp_installed": otp_ok,
@@ -1838,7 +1861,7 @@ def main():
             res = []
             for acc in core.accounts(cfg):
                 tok = core.load_tokens(acc["id"])
-                res.append(dict(acc, logged_in=bool(tok.get("oauth")),
+                res.append(dict(acc, logged_in=core.logged_in(tok), login_expired=core.oauth_expired(tok),
                                 otp_activated=os.path.exists(core.otp_file(acc["id"])),
                                 label=brands.BRANDS.get(acc["brand"], {}).get("label", acc["brand"])))
             out({"ok": True, "accounts": res, "brands": brands.catalog()})

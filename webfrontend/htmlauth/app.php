@@ -103,6 +103,12 @@ header{flex-wrap:wrap;row-gap:8px}
 #lbtable td input{width:100%;min-width:90px}
 #lbmap{height:440px;border-radius:12px;overflow:hidden;z-index:0}
 .del{border:0;background:none;color:var(--muted);cursor:pointer;font-size:16px}.del:hover{color:var(--err)}
+#authbanner{max-width:1400px;margin:18px auto 0;padding:0 22px}
+#authbanner .in{display:flex;align-items:center;gap:14px;padding:14px 18px;border-radius:var(--radius);background:rgba(217,58,58,.12);border:2px solid var(--err);color:var(--text)}
+#authbanner .ico{flex:none;width:34px;height:34px;border-radius:50%;background:var(--err);color:#fff;font:bold 22px/34px sans-serif;text-align:center}
+#authbanner .txt{flex:1}
+#authbanner .btn{background:var(--err)}
+@media (max-width:760px){#authbanner{padding:0 12px;margin-top:12px}#authbanner .in{flex-wrap:wrap}}
 .span7{grid-column:span 7}.span5{grid-column:span 5}
 @media (max-width:1100px){.span7,.span5{grid-column:span 12}}
 </style>
@@ -118,6 +124,7 @@ header{flex-wrap:wrap;row-gap:8px}
 <button class="iconbtn" id="theme" title="Hell / Dunkel">◐</button>
 <a class="iconbtn" href="index.php" title="Klassische Plugin-Ansicht">Plugin ⚙</a>
 </header>
+<div id="authbanner" style="display:none"></div>
 <main id="main">
 <div class="card span12">Lade Fahrzeugdaten …</div>
 </main>
@@ -178,6 +185,16 @@ function renderStatus() {
     var cls = !ok ? 'err' : (v.online === 0 ? 'warn' : 'ok');
     el.innerHTML = '<span class="dot ' + cls + '"></span>' + (S.daemon !== 'running' ? 'Daemon gestoppt' : st.error ? esc(st.error).slice(0, 60) : 'aktualisiert ' + ago(v.updated || st.ts));
     el.title = st.error || '';
+    // rejected login: the daemon stops polling until the user logs in again -> say so clearly
+    var exp = (st.accounts || []).filter(function (a) { return /^Anmeldung abgelaufen/.test(a.error || ''); });
+    var b = document.getElementById('authbanner');
+    if (!exp.length) { b.style.display = 'none'; b.innerHTML = ''; return; }
+    var who = (st.accounts || []).length > 1 ? ': ' + exp.map(function (a) { return esc(a.name || a.id); }).join(', ') : '';
+    b.innerHTML = '<div class="in"><div class="ico">!</div><div class="txt"><b>Anmeldung abgelaufen' + who + '</b><br>'
+        + 'Stellantis hat die gespeicherte Anmeldung abgelehnt. Bis zur neuen Anmeldung werden keine Fahrzeugdaten abgerufen, '
+        + 'Remote-Befehle gehen nicht und die angezeigten Werte sind veraltet.</div>'
+        + '<a class="btn" href="index.php?tab=login&amp;acc=' + encodeURIComponent(exp[0].id) + '">Jetzt neu anmelden</a></div>';
+    b.style.display = 'block';
 }
 function actionsHtml(v, vin) {
     var st = S.state, r = rights(vin), remote = !!st.remote_enabled;

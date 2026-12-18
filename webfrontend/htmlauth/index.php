@@ -83,6 +83,27 @@ table.st-t{border-collapse:collapse;width:100%}table.st-t td,table.st-t th{borde
 code{background:#eee;padding:1px 4px;border-radius:3px}
 </style>
 <div id="msg" class="st-msg"></div>
+<?php $expiredAccs = st_expired_logins($accs);
+foreach ($expiredAccs as $ea): ?>
+<div class="st-expired">
+<div class="st-expired-ico">!</div>
+<div><b>Anmeldung abgelaufen<?=count($accs) > 1 ? ': ' . h(isset($ea['name']) ? $ea['name'] : $ea['id']) : ''?></b><br>
+Stellantis hat die gespeicherte Anmeldung am <?=h(date('d.m.Y \u\m H:i', $ea['expired_at']))?> Uhr abgelehnt.
+Seitdem ruft das Plugin <b>keine Fahrzeugdaten</b> mehr ab, Remote-Befehle gehen nicht, angezeigte Werte sind veraltet.</div>
+<?php if (!($tab == 'login' && $acc === $ea['id'])): ?>
+<a class="st-expired-btn" data-ajax="false" href="index.php?tab=login&amp;acc=<?=h($ea['id'])?>">Jetzt neu anmelden</a>
+<?php else: ?>
+<span class="st-expired-btn st-expired-here">Neu anmelden: unten Schritt 2</span>
+<?php endif; ?>
+</div>
+<?php endforeach; ?>
+<style>
+.st-expired{display:flex;align-items:center;gap:14px;margin:12px 0;padding:12px 16px;border-radius:6px;background:#ffebee;border:2px solid #c62828;color:#5f1111;font-size:14px;line-height:1.45}
+.st-expired-ico{flex:0 0 34px;height:34px;border-radius:50%;background:#c62828;color:#fff;font:bold 22px/34px sans-serif;text-align:center}
+.st-expired > div:nth-child(2){flex:1}
+.st-expired-btn{flex:0 0 auto;padding:8px 14px;border-radius:4px;background:#c62828;color:#fff!important;font-weight:bold;text-decoration:none;white-space:nowrap}
+.st-expired-btn:hover{background:#a51f1f}.st-expired-here{background:#fff;color:#c62828!important;border:1px solid #c62828}
+</style>
 <script>
 // load plugin tabs as normal pages (no jQuery Mobile Ajax) - avoids double map/script initialisation
 if (window.jQuery) {
@@ -552,7 +573,7 @@ Alle Fahrzeuge aller Konten erscheinen gemeinsam unter „Fahrzeuge“, in MQTT,
 <td><input type="text" data-role="none" class="acc-name" value="<?=h($a_['name'] ?? '')?>" maxlength="40"></td>
 <td><select data-role="none" class="acc-brand" data-cur="<?=h($a_['brand'])?>"></select></td>
 <td><select data-role="none" class="acc-country" data-cur="<?=h($a_['country'])?>"></select></td>
-<td><?=!empty($s_['logged_in']) ? '<span class="st-ok">angemeldet</span>' : '<span class="st-err">nicht angemeldet</span>'?><?=!empty($s_['otp_activated']) ? ' · Remote' : ''?></td>
+<td><?=!empty($s_['logged_in']) ? '<span class="st-ok">angemeldet</span>' : (!empty($s_['login_expired']) ? '<span class="st-err">Anmeldung abgelaufen</span>' : '<span class="st-err">nicht angemeldet</span>')?><?=!empty($s_['otp_activated']) ? ' · Remote' : ''?></td>
 <td><button class="st-btn" data-role="none" type="button" onclick="accSave(this)">Speichern</button>
 <?php if ($isCur): ?><b class="st-ok">◀ wird unten angemeldet</b>
 <?php else: ?><a class="st-btn" data-ajax="false" href="index.php?tab=login&amp;acc=<?=h($a_['id'])?>">Dieses Konto anmelden</a><?php endif; ?>
