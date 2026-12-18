@@ -102,8 +102,8 @@ Anmeldung ist nur nötig, wenn das Plugin „Anmeldung abgelaufen“ meldet (z. 
 der offiziellen Login-Seite der Marke ein – das Plugin bekommt es nie zu sehen und speichert es nicht.</p>
 <div class="tip"><b>Kurzfassung – 3 Schritte im Tab „Anmeldung“:</b>
 <ol style="margin:4px 0">
-<li><b>„Login-Adresse kopieren“</b> klicken.</li>
-<li>Neuer Tab → Entwicklertools öffnen → Adresse in die Adresszeile einfügen → anmelden.</li>
+<li><b>„Anmeldeseite öffnen“</b> klicken – ein neuer Tab mit der Login-Seite geht auf.</li>
+<li>In diesem Tab <b>zuerst</b> die Entwicklertools öffnen (<kbd>F12</kbd>), <b>dann</b> anmelden.</li>
 <li>Die Weiterleitungs-Adresse mit dem Code kopieren (Chrome/Edge: <b>rote Zeile</b> in der Konsole; Firefox/Safari: Antwort-Header <b>Location</b> in der Netzwerkanalyse) und im Plugin einfügen – die Anmeldung startet von selbst.</li>
 </ol>
 Im Plugin oben <b>„Dein Browser“</b> wählen (wird automatisch erkannt) – die Schritte zeigen dann genau die Tasten und Menüs dieses Browsers.</div>
@@ -129,7 +129,7 @@ Die <b>Entwicklertools</b> (Taste <kbd>F12</kbd>) zeigen sie als rote Meldung an
 <div class="note"><b>Wichtig vorab:</b>
 <ul style="margin:4px 0">
 <li>Verwende einen <b>PC/Laptop</b> mit Chrome, Edge, Firefox oder Safari (am Handy gibt es keine Entwicklertools).</li>
-<li>Die Entwicklertools gelten nur für den <b>Tab, in dem du sie geöffnet hast</b>. Öffne sie daher im <b>neuen Tab</b> – und zwar <b>bevor</b> du die Login-Adresse einfügst.</li>
+<li>Die Entwicklertools gelten nur für den <b>Tab, in dem du sie geöffnet hast</b>. Öffne sie daher im <b>neuen Tab</b> mit der Login-Seite – und zwar <b>bevor</b> du dich anmeldest.</li>
 <li>Der Code ist nur <b>wenige Minuten</b> gültig und nur <b>einmal</b> verwendbar. Nach dem Kopieren zügig einfügen.</li>
 </ul></div>
 
@@ -145,18 +145,16 @@ Die <b>Entwicklertools</b> (Taste <kbd>F12</kbd>) zeigen sie als rote Meldung an
 
 <h3>Google Chrome oder Microsoft Edge (empfohlen)</h3>
 <ol class="steps">
-<li>Im Plugin: Tab <b>Anmeldung</b> → oben das richtige <b>Konto</b> wählen → <b>„Login-Adresse kopieren“</b>.</li>
-<li>Einen <b>neuen, leeren Tab</b> öffnen (<kbd>Strg</kbd>+<kbd>T</kbd>).</li>
-<li>In diesem leeren Tab <kbd>F12</kbd> drücken (oder <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>I</kbd>) und den Reiter <b>Konsole</b> (<i>Console</i>) wählen.</li>
-<li>Die kopierte Login-Adresse in die <b>Adresszeile dieses Tabs</b> einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>) und <kbd>Enter</kbd> drücken.
-Es erscheint die Login-Seite der Marke.</li>
+<li>Im Plugin: Tab <b>Anmeldung</b> → oben das richtige <b>Konto</b> wählen → <b>„Anmeldeseite öffnen“</b>.
+Ein neuer Tab mit der Login-Seite der Marke geht auf (blockiert der Browser das, unter „Adresse kopieren“ die Adresse holen und selbst in einem neuen Tab einfügen).</li>
+<li>In diesem neuen Tab – <b>noch vor dem Anmelden</b> – <kbd>F12</kbd> drücken (oder <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>J</kbd>) und den Reiter <b>Konsole</b> (<i>Console</i>) wählen.</li>
 <li><b>E-Mail und Passwort</b> der Marken-App eingeben, anmelden, ggf. Captcha lösen und den Zugriff bestätigen.</li>
 <li>Die Seite bleibt danach leer oder „hängt“ – <b>das ist richtig</b>. In der <b>Konsole</b> steht jetzt eine rote Meldung wie:
 <div class="screen">Failed to launch '<span class="hl">mymopsdk://oauth2redirect/at?code=c8F2-AbCdEf123456&amp;scope=openid%20profile%20email</span>'
 because the scheme does not have a registered handler.</div></li>
 <li>Die <b>ganze rote Zeile</b> mit der Maus markieren und kopieren (<kbd>Strg</kbd>+<kbd>C</kbd>). Du musst nichts herausschneiden –
 das Plugin findet den Code selbst.</li>
-<li>Zurück im Plugin die Zeile in das Feld bei Schritt 3 einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>). Die Anmeldung startet automatisch;
+<li>Zurück im Plugin-Tab ist der Cursor schon im Feld bei Schritt 3 – die Zeile einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>). Die Anmeldung startet automatisch;
 erscheint „✔ Angemeldet – n Fahrzeug(e) gefunden“, ist alles erledigt.</li>
 </ol>
 <p><b>Keine rote Zeile in der Konsole?</b> Reiter <b>Netzwerk</b> (<i>Network</i>) öffnen, oben ins Filterfeld <code>code=</code> tippen,
@@ -169,10 +167,10 @@ Bei <b>Edge</b> fragt der Browser beim ersten Öffnen der Entwicklertools eventu
 <h3>Mozilla Firefox</h3>
 <p>Firefox zeigt die Weiterleitung nicht zuverlässig in der Konsole – deshalb über die <b>Netzwerkanalyse</b>:</p>
 <ol class="steps">
-<li>Login-Adresse im Plugin kopieren.</li>
-<li>Neuen Tab öffnen (<kbd>Strg</kbd>+<kbd>T</kbd>, Mac <kbd>⌘</kbd>+<kbd>T</kbd>), dann <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>E</kbd> (Mac <kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>E</kbd>) → Reiter <b>Netzwerkanalyse</b>.</li>
+<li>Im Plugin <b>„Anmeldeseite öffnen“</b> klicken.</li>
+<li>Im neuen Tab, noch vor dem Anmelden, <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>E</kbd> (Mac <kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>E</kbd>) → Reiter <b>Netzwerkanalyse</b>.</li>
 <li>Im Zahnrad-Menü ⚙ der Netzwerkanalyse <b>„Logs beibehalten“</b> bzw. „Logs nicht leeren“ (<i>Persist Logs</i>) einschalten.</li>
-<li>Login-Adresse in die Adresszeile einfügen, anmelden. Fragt Firefox, mit welcher Anwendung der Link geöffnet werden soll → „Abbrechen“.</li>
+<li>Anmelden. Fragt Firefox, mit welcher Anwendung der Link geöffnet werden soll → „Abbrechen“.</li>
 <li>Ins Filterfeld <code>code=</code> tippen → Eintrag mit Status <b>302</b> anklicken → rechts <b>Kopfzeilen</b> → unter Antwort-Kopfzeilen den Wert von
 <code>Location</code> kopieren (Rechtsklick → Kopieren) und im Plugin einfügen.
 <div class="screen">Location: <span class="hl">mymopsdk://oauth2redirect/at?code=c8F2-AbCdEf123456&amp;scope=openid%20profile%20email</span></div></li>
@@ -182,9 +180,9 @@ Bei <b>Edge</b> fragt der Browser beim ersten Öffnen der Entwicklertools eventu
 <h3>Safari (Mac)</h3>
 <ol class="steps">
 <li>Einmalig: <b>Safari → Einstellungen → Erweitert</b> → „<b>Funktionen für Webentwickler anzeigen</b>“ (ältere Versionen: „Menü ‚Entwickler‘ in der Menüleiste anzeigen“).</li>
-<li>Login-Adresse im Plugin kopieren, neuen Tab öffnen (<kbd>⌘</kbd>+<kbd>T</kbd>).</li>
+<li>Im Plugin <b>„Anmeldeseite öffnen“</b> klicken – im neuen Tab noch nicht anmelden.</li>
 <li><kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>I</kbd> (Webinformationen) → Reiter <b>Netzwerk</b> → „<b>Protokoll beibehalten</b>“ (<i>Preserve Log</i>) einschalten.</li>
-<li>Login-Adresse einfügen (<kbd>⌘</kbd>+<kbd>V</kbd>), anmelden. Meldet Safari „kann die Seite nicht öffnen“, ist das richtig.</li>
+<li>Jetzt anmelden. Meldet Safari „kann die Seite nicht öffnen“, ist das richtig.</li>
 <li>Filter <code>code=</code> → Eintrag anklicken → <b>Header</b> → unter <b>Antwort</b> den Wert von <code>Location</code> kopieren und im Plugin einfügen.</li>
 </ol>
 <p class="muted">Mit Chrome, Edge oder Firefox klappt die Anmeldung meist einfacher.</p>
@@ -192,10 +190,10 @@ Bei <b>Edge</b> fragt der Browser beim ersten Öffnen der Entwicklertools eventu
 <h3>Häufige Fehler</h3>
 <table>
 <tr><th>Meldung / Problem</th><th>Ursache &amp; Lösung</th></tr>
-<tr><td>In den Entwicklertools ist nichts zu sehen</td><td>F12 wurde in einem anderen Tab gedrückt oder erst nach der Anmeldung. Neuer Tab → zuerst F12 → dann die Login-Adresse einfügen.</td></tr>
+<tr><td>In den Entwicklertools ist nichts zu sehen</td><td>F12 wurde in einem anderen Tab gedrückt oder erst nach der Anmeldung. Anmeldeseite neu öffnen → zuerst F12 → dann anmelden.</td></tr>
 <tr><td>„Darin ist kein Code zu finden“</td><td>Es wurde nicht die rote Zeile mit <code>…?code=…</code> kopiert. Die ganze Zeile markieren und erneut einfügen.</td></tr>
 <tr><td>„Code abgelaufen oder schon benutzt“ / <code>invalid_grant</code></td><td>Der Code gilt nur wenige Minuten und nur einmal. Schritt 1–3 zügig wiederholen.</td></tr>
-<tr><td>Code gehört zur falschen Marke</td><td>Im Tab Anmeldung unter „1. Konto“ Marke/Land korrigieren und speichern (bzw. „Dieses Konto anmelden“ beim richtigen Konto) und die Login-Adresse neu kopieren.</td></tr>
+<tr><td>Code gehört zur falschen Marke</td><td>Im Tab Anmeldung unter „1. Konto“ Marke/Land korrigieren und speichern (bzw. „Dieses Konto anmelden“ beim richtigen Konto) und die Anmeldeseite neu öffnen.</td></tr>
 <tr><td>Login-Seite meldet „falsches Passwort“</td><td>Zugangsdaten der jeweiligen <b>Marken-App</b> verwenden (dieselben wie in der App am Handy).</td></tr>
 <tr><td>Es kommt sofort die leere Seite ohne Login</td><td>Du warst im Browser schon angemeldet – das ist in Ordnung, die rote Zeile ist trotzdem gültig.</td></tr>
 </table>

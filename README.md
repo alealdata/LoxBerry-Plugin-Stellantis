@@ -6,8 +6,8 @@ Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
 
 ## Funktionen
 
-- Anmeldung wie in der HA-Integration, ausschließlich manuell und so einfach wie möglich: Login-Adresse kopieren,
-  im neuen Tab mit F12 anmelden, die rote Konsolenzeile einfügen – die Anmeldung startet automatisch.
+- Anmeldung wie in der HA-Integration, ausschließlich manuell und so einfach wie möglich: „Anmeldeseite öffnen“,
+  im neuen Tab F12 drücken und anmelden, die rote Konsolenzeile einfügen – die Anmeldung startet automatisch.
   Das Passwort sieht und speichert das Plugin nie
 - Zyklische Abfrage der connectedcar-v4-API (Standard: 60 s): Akku, Reichweite, Ladestatus, Kabel, Laderate, Restladezeit,
   Kapazität/SoH, Tank, Verbrauch, km-Stand, Türen/Verriegelung, Gurte, Klimatisierung, Zündung, Alarm, Position, Wartung …
@@ -98,7 +98,7 @@ Schritt-für-Schritt-Anleitung zur manuellen Anmeldung über die Browser-Entwick
 1. ZIP aus `dist/` im LoxBerry unter *Plugin-Verwaltung* installieren (LoxBerry 3.x/4.x, MQTT Gateway muss installiert sein).
    Abhängigkeiten (`python3-requests`, `python3-paho-mqtt`, `python3-pycryptodome`) werden per apt installiert.
 2. **Einstellungen**: Marke und Land wählen, speichern.
-3. **Anmeldung**: „Login-Adresse kopieren“ → neuer Tab, F12, Adresse einfügen, anmelden → die rote Konsolenzeile
+3. **Anmeldung**: „Anmeldeseite öffnen“ → im neuen Tab zuerst F12, dann anmelden → die rote Konsolenzeile
    (`Failed to launch 'mymap://oauth2redirect/…?code=…'`) ins Plugin einfügen.
 4. Optional **Remote-Befehle**: SMS anfordern, SMS-Code + App-PIN eingeben → aktivieren.
 5. **MQTT Gateway V2** (Standard bei neu installiertem LoxBerry 4): dort in LoxBerry unter *MQTT Gateway → Abonnements*

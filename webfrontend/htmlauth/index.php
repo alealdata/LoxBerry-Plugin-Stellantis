@@ -534,6 +534,8 @@ daemon('status');
 .lg-steps h4{margin:0 0 6px;font-size:16px}
 .lg-big{display:inline-block;padding:10px 18px;font-size:15px;font-weight:bold;border-radius:6px;border:0;background:#6dac20;color:#fff;cursor:pointer}
 .lg-big:hover{background:#5a9318}
+.lg-steps>li.lg-now{border-color:#6dac20;box-shadow:0 0 0 2px #6dac2055}
+.lg-alt{margin-top:8px}.lg-alt summary{cursor:pointer;color:#1f3a5f;font-size:13px}
 .lg-key{display:inline-block;border:1px solid #bbb;border-bottom-width:3px;border-radius:4px;padding:0 6px;font:bold 12px monospace;background:#f7f7f7}
 .lg-console{background:#fff0f0;border-left:4px solid #e53935;font:12px/1.5 monospace;padding:8px 10px;margin:6px 0;color:#b71c1c;word-break:break-all}
 .lg-console b{background:#ffe082;color:#000}
@@ -615,47 +617,42 @@ Ein weiteres Konto ist nur für Fahrzeuge in einer <i>anderen</i> App nötig; me
 </div>
 
 <ol class="lg-steps">
-<li id="lgs1"><h4>Login-Adresse kopieren</h4>
-<button class="lg-big" data-role="none" type="button" onclick="copyAuth()">📋 Login-Adresse kopieren</button>
+<li id="lgs1"><h4>Anmeldeseite öffnen</h4>
+<button class="lg-big" data-role="none" type="button" onclick="openAuth()">🔑 <?=$appName?>-Anmeldeseite öffnen</button>
+<span class="st-muted">öffnet einen neuen Tab – dieser Tab hier bleibt offen</span>
+<details class="lg-alt"><summary>Neuer Tab geht nicht auf? Adresse kopieren</summary>
+<button class="st-btn" data-role="none" type="button" onclick="copyAuth()">📋 Adresse kopieren</button>
 <input type="text" id="authurl" data-role="none" readonly value="<?=h(isset($au['url']) ? $au['url'] : '')?>"
-       style="width:100%;font-size:11px;margin-top:8px" onclick="this.select()">
+       style="width:100%;font-size:11px;margin-top:6px" onclick="this.select()">
+<p class="st-muted" style="margin:4px 0 0">Dann selbst einen neuen Tab öffnen, zuerst die Entwicklertools (Schritt 2), danach die Adresse oben einfügen.</p>
+</details>
 </li>
 
-<li id="lgs2"><h4>Neuen Tab öffnen, Entwicklertools öffnen, Adresse einfügen, anmelden</h4>
+<li id="lgs2"><h4>Im neuen Tab: zuerst <span data-b="chromium-win chromium-mac">Konsole öffnen</span><span data-b="firefox-win firefox-mac safari">Netzwerk-Ansicht öffnen</span>, dann anmelden</h4>
 <div data-b="chromium-win">
-<?=$K('Strg', 'T')?> (neuer Tab) →
-<?=$K('F12')?> oder <?=$K('Strg', 'Umschalt', 'J')?> (Entwicklertools, Reiter <b>Konsole</b> / <i>Console</i>) →
-Adresse oben in die Adresszeile einfügen (<?=$K('Strg', 'V')?>, <?=$K('Enter')?>) →
-mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
-<p class="st-muted" style="margin:6px 0 0">Wichtig: die Entwicklertools im <b>neuen Tab</b> öffnen, <b>bevor</b> du die Adresse einfügst.
-Bei Edge fragt der Browser beim ersten Mal, ob die Entwicklertools geöffnet werden sollen → „Öffnen“.</p>
+Solange die Anmeldeseite angezeigt wird: <?=$K('F12')?> drücken (Reiter <b>Konsole</b> / <i>Console</i>) →
+danach mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
+<p class="st-muted" style="margin:6px 0 0">Edge fragt beim ersten Mal, ob die Entwicklertools geöffnet werden sollen → „Öffnen“.
+Klappt F12 nicht (z. B. Laptop-Taste mit Fn): <?=$K('Strg', 'Umschalt', 'J')?>.</p>
 </div>
 <div data-b="chromium-mac">
-<?=$K('⌘', 'T')?> (neuer Tab) →
-<?=$K('⌥', '⌘', 'J')?> (Entwicklertools, Reiter <b>Konsole</b> / <i>Console</i>) →
-Adresse oben in die Adresszeile einfügen (<?=$K('⌘', 'V')?>, <?=$K('↩')?>) →
-mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
-<p class="st-muted" style="margin:6px 0 0">Wichtig: die Entwicklertools im <b>neuen Tab</b> öffnen, <b>bevor</b> du die Adresse einfügst.</p>
+Solange die Anmeldeseite angezeigt wird: <?=$K('⌥', '⌘', 'J')?> drücken (Reiter <b>Konsole</b> / <i>Console</i>) →
+danach mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
 </div>
 <div data-b="firefox-win">
-<?=$K('Strg', 'T')?> (neuer Tab) →
-<?=$K('Strg', 'Umschalt', 'E')?> (Entwicklerwerkzeuge, Reiter <b>Netzwerkanalyse</b>) →
-im Zahnrad-Menü <b>⚙</b> der Netzwerkanalyse <b>„Logs beibehalten“</b> bzw. „Logs nicht leeren“ (<i>Persist Logs</i>) einschalten →
-Adresse oben einfügen (<?=$K('Strg', 'V')?>, <?=$K('Enter')?>) → mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
+Solange die Anmeldeseite angezeigt wird: <?=$K('Strg', 'Umschalt', 'E')?> (Reiter <b>Netzwerkanalyse</b>) →
+im Zahnrad-Menü <b>⚙</b> <b>„Logs beibehalten“</b> (<i>Persist Logs</i>) einschalten → danach mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
 <p class="st-muted" style="margin:6px 0 0">Firefox zeigt die Weiterleitung nicht zuverlässig in der Konsole – deshalb hier die Netzwerkanalyse.</p>
 </div>
 <div data-b="firefox-mac">
-<?=$K('⌘', 'T')?> (neuer Tab) →
-<?=$K('⌥', '⌘', 'E')?> (Entwicklerwerkzeuge, Reiter <b>Netzwerkanalyse</b>) →
-im Zahnrad-Menü <b>⚙</b> der Netzwerkanalyse <b>„Logs beibehalten“</b> bzw. „Logs nicht leeren“ (<i>Persist Logs</i>) einschalten →
-Adresse oben einfügen (<?=$K('⌘', 'V')?>, <?=$K('↩')?>) → mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
+Solange die Anmeldeseite angezeigt wird: <?=$K('⌥', '⌘', 'E')?> (Reiter <b>Netzwerkanalyse</b>) →
+im Zahnrad-Menü <b>⚙</b> <b>„Logs beibehalten“</b> (<i>Persist Logs</i>) einschalten → danach mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
 <p class="st-muted" style="margin:6px 0 0">Firefox zeigt die Weiterleitung nicht zuverlässig in der Konsole – deshalb hier die Netzwerkanalyse.</p>
 </div>
 <div data-b="safari">
-Einmalig: <b>Safari → Einstellungen → Erweitert</b> → „<b>Funktionen für Webentwickler anzeigen</b>“ (ältere Versionen: „Menü ‚Entwickler‘ in der Menüleiste anzeigen“) aktivieren.<br>
-<?=$K('⌘', 'T')?> (neuer Tab) →
-<?=$K('⌥', '⌘', 'I')?> (Webinformationen) → Reiter <b>Netzwerk</b> → „<b>Protokoll beibehalten</b>“ (<i>Preserve Log</i>) einschalten →
-Adresse oben einfügen (<?=$K('⌘', 'V')?>, <?=$K('↩')?>) → mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
+Einmalig: <b>Safari → Einstellungen → Erweitert</b> → „<b>Funktionen für Webentwickler anzeigen</b>“ aktivieren.<br>
+Solange die Anmeldeseite angezeigt wird: <?=$K('⌥', '⌘', 'I')?> → Reiter <b>Netzwerk</b> → „<b>Protokoll beibehalten</b>“ einschalten →
+danach mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
 <p class="st-muted" style="margin:6px 0 0">Mit Chrome, Edge oder Firefox klappt es meist einfacher.</p>
 </div>
 </li>
@@ -664,7 +661,8 @@ Adresse oben einfügen (<?=$K('⌘', 'V')?>, <?=$K('↩')?>) → mit E-Mail und 
 <div data-b="chromium-win chromium-mac">
 Nach der Anmeldung bleibt die Seite leer – das ist richtig. In der Konsole steht eine rote Zeile wie:
 <div class="lg-console">Failed to launch '<b><?=h($redir)?>?code=…</b>' because the scheme does not have a registered handler.</div>
-Die ganze Zeile markieren, kopieren (<span data-b="chromium-win"><?=$K('Strg', 'C')?></span><span data-b="chromium-mac"><?=$K('⌘', 'C')?></span>) und hier einfügen – fertig:
+Die ganze Zeile markieren, kopieren (<span data-b="chromium-win"><?=$K('Strg', 'C')?></span><span data-b="chromium-mac"><?=$K('⌘', 'C')?></span>), zurück in diesen Tab wechseln und unten einfügen – fertig.
+Der andere Tab kann danach geschlossen werden.
 </div>
 <div data-b="firefox-win firefox-mac">
 Nach der Anmeldung bleibt die Seite leer oder Firefox fragt, mit welcher Anwendung der Link geöffnet werden soll („Abbrechen“).
@@ -688,7 +686,8 @@ Hier einfügen – fertig:
 
 <details class="lg-help"><summary>Klappt nicht? Die häufigsten Ursachen</summary>
 <ul>
-<li><b>In der Konsole / Netzwerkanalyse steht nichts:</b> Die Entwicklertools wurden im falschen Tab oder zu spät geöffnet → Schritt 2 wiederholen: neuer Tab, zuerst Entwicklertools, dann Adresse einfügen.</li>
+<li><b>In der Konsole / Netzwerkanalyse steht nichts:</b> Die Entwicklertools wurden im falschen Tab oder erst nach dem Anmelden geöffnet → Anmeldeseite neu öffnen, <b>zuerst</b> die Entwicklertools, dann anmelden.</li>
+<li><b>Die Anmeldeseite meldet mich sofort an, ohne Passwort:</b> Das ist in Ordnung (der Browser merkt sich die Anmeldung) – die rote Zeile kommt trotzdem, wenn die Entwicklertools vorher offen waren. Sonst Entwicklertools öffnen und die Seite mit <span class="lg-key">F5</span> neu laden.</li>
 <li><b>Chrome/Edge: keine rote Zeile, aber Seite leer:</b> In den Entwicklertools Reiter <b>Netzwerk</b> (<i>Network</i>), ins Filterfeld <code>code=</code> tippen, den Eintrag anklicken und unter <b>Headers</b> die <b>Request URL</b> bzw. den Antwort-Header <b>location</b> kopieren. Auch das kann hier eingefügt werden.</li>
 <li><b>Firefox/Safari: Eintrag verschwunden:</b> „Logs beibehalten“ bzw. „Protokoll beibehalten“ war nicht eingeschaltet → einschalten und Schritt 1–3 wiederholen.</li>
 <li><b>Anderer Browser</b> (Vivaldi, Opera GX …): Chromium-basierte Browser wie Chrome behandeln; im Zweifel Chrome, Edge oder Firefox verwenden.</li>
@@ -709,6 +708,30 @@ var LG_NEXT = {
     'firefox-mac': 'neuer Tab (⌘T), ⌥⌘E (Netzwerkanalyse, „Logs beibehalten“), Adresse einfügen (⌘V).',
     'safari': 'neuer Tab (⌘T), ⌥⌘I → Netzwerk („Protokoll beibehalten“), Adresse einfügen (⌘V).'
 };
+var LG_OPEN = {
+    'chromium-win': 'Im neuen Tab jetzt F12 drücken (Konsole), dann anmelden.',
+    'chromium-mac': 'Im neuen Tab jetzt ⌥⌘J drücken (Konsole), dann anmelden.',
+    'firefox-win': 'Im neuen Tab jetzt Strg+Umschalt+E („Logs beibehalten“), dann anmelden.',
+    'firefox-mac': 'Im neuen Tab jetzt ⌥⌘E („Logs beibehalten“), dann anmelden.',
+    'safari': 'Im neuen Tab jetzt ⌥⌘I → Netzwerk („Protokoll beibehalten“), dann anmelden.'
+};
+var lgOpened = false;
+function openAuth() {
+    var url = $('#authurl').val();
+    if (!url) { showMsg(false, 'Keine Login-Adresse – Seite neu laden.'); return; }
+    var w = window.open(url, '_blank');
+    if (!w) { $('.lg-alt').prop('open', true); showMsg(false, 'Der Browser hat den neuen Tab blockiert – bitte die Adresse kopieren.'); return; }
+    lgOpened = true; lgDone(1);
+    showMsg(true, LG_OPEN[$('#lgbrowser').val()] || LG_OPEN['chromium-win']);
+}
+// back from the login tab: step 3 is next, put the cursor in the paste field
+$(window).on('focus', function () {
+    if (!lgOpened || lgBusy) return;
+    lgDone(2);
+    $('#lgs3').addClass('lg-now');
+    var f = $('#lgcode');
+    if (!f.val()) f.trigger('focus');
+});
 function lgDetectBrowser() {
     var ua = navigator.userAgent || '', mac = /Macintosh|Mac OS X/.test(ua);
     if (/Firefox\//.test(ua)) return mac ? 'firefox-mac' : 'firefox-win';
