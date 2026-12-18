@@ -106,6 +106,14 @@ Schritt-für-Schritt-Anleitung zur manuellen Anmeldung über die Browser-Entwick
 6. **Loxone**: Im MQTT Gateway erscheinen die Werte (z. B. `stellantis_<Fahrzeug>_battery`, die Kennungen zeigt der Tab Loxone) – als virtuelle Eingänge anlegen.
    Die Tab-Seite „Loxone“ im Plugin listet alle Werte und Befehle samt fertiger URL.
 
+### Online-Update
+
+Ab Version 0.10.6 sucht LoxBerry selbst nach neuen Versionen (Datei `release.cfg` in diesem Repo, sie zeigt auf das ZIP im
+neuesten GitHub-Release). Einstellung: *System → Plugin-Verwaltung* → beim Plugin in der Spalte **Auto-Update**
+„Benachrichtigen“ oder „Releases installieren“ wählen. Versionen vor 0.10.6 kennen die Update-Adresse noch nicht –
+0.10.6 daher einmalig von Hand aus den [Releases](https://github.com/alealdata/LoxBerry-Plugin-Stellantis/releases) installieren.
+Einstellungen, Anmeldung, Orte und Fahrtenbuch bleiben bei jedem Update erhalten.
+
 ## Hinweise
 
 - Inoffiziell, keine Verbindung zu Stellantis. API-Änderungen können das Plugin jederzeit unbrauchbar machen.

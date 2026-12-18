@@ -89,4 +89,11 @@ for ($k = 0; $k -lt $count; $k++) {
     $p += 46 + [BitConverter]::ToUInt16($b, $p + 28) + [BitConverter]::ToUInt16($b, $p + 30) + [BitConverter]::ToUInt16($b, $p + 32)
 }
 [IO.File]::WriteAllBytes($zipPath, $b)
+# --- release.cfg for the LoxBerry online update (read from GitHub via RELEASECFG in plugin.cfg)
+#     points to the ZIP attached to the GitHub release v<version>; commit it together with the release
+$repo = 'https://github.com/alealdata/LoxBerry-Plugin-Stellantis'
+$rel = "[AUTOUPDATE]`n# LoxBerry online update - written by build.ps1, do not edit by hand`n" +
+       "VERSION=$version`nARCHIVEURL=$repo/releases/download/v$version/loxberry-stellantis-$version.zip`n" +
+       "INFOURL=$repo/releases/tag/v$version`n"
+[IO.File]::WriteAllText((Join-Path $root 'release.cfg'), $rel, (New-Object System.Text.UTF8Encoding $false))
 Write-Output "Built $zipPath"
