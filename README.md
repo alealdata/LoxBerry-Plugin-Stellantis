@@ -8,6 +8,8 @@ Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
 
 - Anmeldung wie in der HA-Integration, ausschließlich manuell und so einfach wie möglich: „Anmeldeseite öffnen“,
   im neuen Tab F12 drücken und anmelden, die rote Konsolenzeile einfügen – die Anmeldung startet automatisch.
+  Noch einfacher mit dem **Login-Helfer** (einmalig pro PC, Windows `.reg` / Mac / Linux): nach der Anmeldung nur noch
+  „Öffnen“ bestätigen – der Code kommt ohne Entwicklertools von selbst ins Plugin.
   Das Passwort sieht und speichert das Plugin nie
 - Zyklische Abfrage der connectedcar-v4-API (Standard: 60 s): Akku, Reichweite, Ladestatus, Kabel, Laderate, Restladezeit,
   Kapazität/SoH, Tank, Verbrauch, km-Stand, Türen/Verriegelung, Gurte, Klimatisierung, Zündung, Alarm, Position, Wartung …
@@ -100,6 +102,7 @@ Schritt-für-Schritt-Anleitung zur manuellen Anmeldung über die Browser-Entwick
 2. **Einstellungen**: Marke und Land wählen, speichern.
 3. **Anmeldung**: „Anmeldeseite öffnen“ → im neuen Tab zuerst F12, dann anmelden → die rote Konsolenzeile
    (`Failed to launch 'mymap://oauth2redirect/…?code=…'`) ins Plugin einfügen.
+   Oder einmalig den **Login-Helfer** herunterladen und öffnen – dann reicht: anmelden → „Öffnen“ bestätigen.
 4. Optional **Remote-Befehle**: SMS anfordern, SMS-Code + App-PIN eingeben → aktivieren.
 5. **MQTT Gateway V2** (Standard bei neu installiertem LoxBerry 4): dort in LoxBerry unter *MQTT Gateway → Abonnements*
    einmalig `stellantis/#` eintragen – V2 übernimmt Abonnements von Plugins nicht automatisch (V1 schon).

@@ -539,6 +539,11 @@ daemon('status');
 .lg-key{display:inline-block;border:1px solid #bbb;border-bottom-width:3px;border-radius:4px;padding:0 6px;font:bold 12px monospace;background:#f7f7f7}
 .lg-console{background:#fff0f0;border-left:4px solid #e53935;font:12px/1.5 monospace;padding:8px 10px;margin:6px 0;color:#b71c1c;word-break:break-all}
 .lg-console b{background:#ffe082;color:#000}
+.lg-helper{margin:10px 0;padding:10px 14px;border:2px solid #6dac20;border-radius:8px;background:#f6fbef}
+.lg-helper h4{margin:0 0 6px;font-size:16px}
+.lg-helper .lg-dl{margin:2px 6px 2px 0}
+.lg-helper [data-os]:not(a){margin:4px 0}
+.lg-viahelper #lgs2,.lg-viahelper #lgs3 [data-b]{display:none!important}
 #lgcode{width:100%;min-height:64px;font:13px monospace;padding:8px;box-sizing:border-box;border:2px dashed #6dac20;border-radius:6px}
 .lg-help summary{cursor:pointer;color:#1f3a5f;font-weight:bold}
 .lg-browser{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;padding:8px 12px;background:#eef3f8;border-radius:8px}
@@ -614,6 +619,31 @@ Ein weiteres Konto ist nur für Fahrzeuge in einer <i>anderen</i> App nötig; me
 <option value="safari">Safari – Mac</option>
 </select>
 <span class="st-muted" id="lgbrowser_hint">automatisch erkannt – bei Bedarf ändern</span>
+</div>
+
+<div class="lg-helper" id="lghelper">
+<h4>⚡ Noch einfacher: Login-Helfer – ganz ohne Entwicklertools</h4>
+<div id="lghelper_off">
+Einmalig auf diesem PC einrichten. Danach reicht: <b>Anmeldeseite öffnen → anmelden → Frage des Browsers „… öffnen?“ mit <i>Öffnen</i> bestätigen</b> –
+der Code kommt von selbst hierher, nichts kopieren.
+<div style="margin:8px 0">
+<a class="st-btn lg-dl" data-ajax="false" data-os="win" href="ajax.php?action=login-helper&amp;os=win"><b>⬇ Login-Helfer für Windows</b></a>
+<a class="st-btn lg-dl" data-ajax="false" data-os="mac" href="ajax.php?action=login-helper&amp;os=mac"><b>⬇ für Mac</b></a>
+<a class="st-btn lg-dl" data-ajax="false" data-os="linux" href="ajax.php?action=login-helper&amp;os=linux"><b>⬇ für Linux</b></a>
+</div>
+<div data-os="win"><b>Windows:</b> Datei <code>stellantis-login-helfer.reg</code> doppelklicken → „Ja“ / „OK“. Ohne Administrator-Rechte, nur für dein Benutzerkonto.</div>
+<div data-os="mac"><b>Mac:</b> Datei <code>stellantis-login-helfer.command</code> mit <b>Rechtsklick → Öffnen</b> starten (wegen der Gatekeeper-Warnung) → Fenster schließen.</div>
+<div data-os="linux"><b>Linux:</b> im Terminal <code>sh ~/Downloads/stellantis-login-helfer.sh</code> ausführen.</div>
+<p class="st-muted" style="margin:6px 0 0">Der Helfer merkt sich nur die Adresse dieses LoxBerry (<?=h($_SERVER['HTTP_HOST'])?>), kein Passwort.
+Ändert sich die Adresse, einfach neu herunterladen.
+Entfernen: <a data-ajax="false" href="ajax.php?action=login-helper&amp;os=win-remove">Windows-Entfernungsdatei</a> doppelklicken ·
+Mac: <code>~/Applications/Stellantis-Anmeldung.app</code> löschen · Linux: <code>sh stellantis-login-helfer.sh --remove</code>.
+Ohne Helfer geht es weiter wie unten mit den Entwicklertools.</p>
+</div>
+<div id="lghelper_on" style="display:none">
+✔ Der Login-Helfer hat auf diesem PC schon funktioniert: <b>Anmeldeseite öffnen → anmelden → „Öffnen“ bestätigen</b> – Schritt 2 und 3 entfallen.
+<a href="#" onclick="lgHelperOff();return false">Helfer nicht mehr verwenden</a>
+</div>
 </div>
 
 <ol class="lg-steps">
@@ -722,8 +752,56 @@ function openAuth() {
     var w = window.open(url, '_blank');
     if (!w) { $('.lg-alt').prop('open', true); showMsg(false, 'Der Browser hat den neuen Tab blockiert – bitte die Adresse kopieren.'); return; }
     lgOpened = true; lgDone(1);
-    showMsg(true, LG_OPEN[$('#lgbrowser').val()] || LG_OPEN['chromium-win']);
+    // for the login helper: which account this login is for (the helper opens a new tab without it)
+    try { localStorage.setItem('st_login_pending', JSON.stringify({acc: ACC, ts: Date.now()})); } catch (e) {}
+    showMsg(true, lgHelperOn() ? 'Im neuen Tab anmelden und die Frage „… öffnen?“ mit „Öffnen“ bestätigen.'
+                               : (LG_OPEN[$('#lgbrowser').val()] || LG_OPEN['chromium-win']));
 }
+// ---- login helper (scheme handler on the PC opens index.php?tab=login&stlogin=<redirect URL>)
+var LG_REDIR = <?=json_encode($redir)?>;
+function lgHelperOn() { try { return localStorage.getItem('st_helper_ok') === '1'; } catch (e) { return false; } }
+function lgHelperShow() {
+    var on = lgHelperOn();
+    $('#lghelper_off').toggle(!on); $('#lghelper_on').toggle(on);
+    $('.lg-steps').toggleClass('lg-viahelper', on);
+}
+function lgHelperOff() { try { localStorage.removeItem('st_helper_ok'); } catch (e) {} lgHelperShow(); }
+(function () {
+    var ua = navigator.userAgent || '', os = /Macintosh|Mac OS X/.test(ua) ? 'mac' : (/Windows/.test(ua) ? 'win' : 'linux');
+    $('#lghelper [data-os]:not(a)').hide();
+    $('#lghelper div[data-os="' + os + '"]').show();
+    $('#lghelper a.lg-dl[data-os="' + os + '"]').addClass('lg-big').css('color', '#fff');
+    $('#lghelper a.lg-dl').on('click', function () { $('#lghelper div[data-os]').hide(); $('#lghelper div[data-os="' + $(this).data('os') + '"]').show(); });
+    lgHelperShow();
+    // another tab finished the login via the helper -> show the new state here too
+    try { new BroadcastChannel('st_login').onmessage = function (ev) { if (ev.data === 'ok' && !lgBusy && !lgViaHelper) location.reload(); }; } catch (e) {}
+})();
+function lgArrival() {
+    var m = /[?&]stlogin=(.*)$/.exec(location.search);
+    if (!m) return;
+    var raw = m[1], pend = null;
+    try { raw = decodeURIComponent(raw); } catch (e) {}
+    try { pend = JSON.parse(localStorage.getItem('st_login_pending') || 'null'); } catch (e) {}
+    var fresh = pend && pend.acc && (Date.now() - pend.ts) < 30 * 60 * 1000;
+    if (fresh && pend.acc !== ACC) {   // login was started for another account -> switch to it
+        location.replace('index.php?tab=login&acc=' + encodeURIComponent(pend.acc) + '&stlogin=' + encodeURIComponent(raw));
+        return;
+    }
+    history.replaceState(null, '', 'index.php?tab=login&acc=' + encodeURIComponent(ACC));
+    var scheme = (/^([a-z]+):/i.exec(raw) || [])[1], want = LG_REDIR.split(':')[0];
+    if (scheme && scheme.toLowerCase() !== want.toLowerCase()) {
+        showMsg(false, 'Der empfangene Code gehört zu einer anderen App (' + scheme + ') als dieses Konto (' + want + ') – bitte beim richtigen Konto anmelden.');
+        return;
+    }
+    // not started from this page (e.g. a link on another website): only after confirmation
+    if (!fresh && !confirm('Eine Anmeldung ist über den Login-Helfer eingetroffen. Für das Konto „' + <?=json_encode($accCur['name'] ?? $acc)?> + '“ übernehmen?')) return;
+    try { localStorage.removeItem('st_login_pending'); } catch (e) {}
+    lgOpened = false; lgDone(1); lgDone(2);
+    $('#lgcode').val(raw);
+    lgViaHelper = true;
+    exchange();
+}
+var lgViaHelper = false;
 // back from the login tab: step 3 is next, put the cursor in the paste field
 $(window).on('focus', function () {
     if (!lgOpened || lgBusy) return;
@@ -777,6 +855,11 @@ function exchange() {
         lgBusy = false;
         if (r.ok) {
             lgDone(3);
+            if (lgViaHelper) {
+                try { localStorage.setItem('st_helper_ok', '1'); } catch (e) {}
+                try { new BroadcastChannel('st_login').postMessage('ok'); } catch (e) {}
+                lgHelperShow();
+            }
             $('#lgstate').html('<span class="st-ok"><b>✔ Angemeldet – ' + (r.vehicles ? r.vehicles.length : 0) + ' Fahrzeug(e) gefunden.</b></span>');
             showMsg(true, 'Angemeldet – ' + (r.vehicles ? r.vehicles.length : 0) + ' Fahrzeug(e) gefunden. Die Daten erscheinen in etwa einer Minute im Tab Fahrzeuge.');
             setTimeout(function () { location.reload(); }, 2500);
@@ -791,6 +874,7 @@ function exchange() {
 // paste = done: start automatically as soon as something with a code is pasted
 $('#lgcode').on('paste', function () { setTimeout(exchange, 50); })
             .on('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); exchange(); } });
+lgArrival();
 </script>
 
 <script>
