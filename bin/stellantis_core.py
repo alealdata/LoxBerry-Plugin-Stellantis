@@ -643,7 +643,12 @@ class StellantisClient:
         }
         if params.get("grant_type") == "refresh_token":
             RATE.check_refresh(self.acc_id)          # like HA: max. 6 token refreshes per 30 min
-        r = self.session.post(url, params=params, headers=headers, timeout=30)
+        if params.get("grant_type") == "authorization_code":
+            # code exchange as form body (RFC 6749 4.1.3): as query string Stellantis answers
+            # invalid_grant even for a fresh code (MyOpel, HA PR #731 / release 2026.12.1)
+            r = self.session.post(url, data=params, headers=headers, timeout=30)
+        else:
+            r = self.session.post(url, params=params, headers=headers, timeout=30)
         RATE.after(self.acc_id, r)
         try:
             data = r.json()

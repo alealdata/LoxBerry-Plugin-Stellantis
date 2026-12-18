@@ -134,7 +134,7 @@ def mqtt_error_text(rc):
         return str(rc)
 
 
-PENDING_TIMEOUT = 60              # s without any answer to a remote command
+PENDING_TIMEOUT = 180             # s without any answer (like HA 2026.12.1: final answer up to ~2 min after the last step)
 PENDING_TIMEOUT_ASLEEP = 300      # s after "901 vehicle asleep" (wake-up via the mobile network)
 
 
