@@ -2,3 +2,4 @@ python3-requests
 python3-paho-mqtt
 python3-pycryptodome
 python3-cryptography
+python3-qrcode

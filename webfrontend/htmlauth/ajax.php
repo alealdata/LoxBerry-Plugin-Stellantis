@@ -308,6 +308,18 @@ switch ($a) {
     case 'otp-check':
         echo json_encode(st_cli($a));
         break;
+    case 'app-login-link':             // iPhone app LoxActivity: link + QR code for the login sheet
+        $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
+        if (!preg_match('/^([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?$/', $host)) {
+            echo json_encode(array('ok' => false, 'error' => 'unbekannte LoxBerry-Adresse'));
+            break;
+        }
+        $path = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
+        if (!preg_match('#^[A-Za-z0-9/_.\-]+$#', $path)) $path = '/admin/plugins/stellantis';
+        $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
+        $back = ($https ? 'https' : 'http') . '://' . $host . $path . '/index.php?tab=login&acc=' . rawurlencode($acc);
+        echo json_encode(st_cli_secret('app-login-link', array('back' => $back), array('account' => $acc)));
+        break;
     case 'login-helper':               // GET download, os=win|win-remove|mac|linux
         // One-time helper for the user's PC: registers the app schemes (mymopsdk:// ...), so the
         // browser hands the OAuth redirect with the code straight back to this page (no F12).

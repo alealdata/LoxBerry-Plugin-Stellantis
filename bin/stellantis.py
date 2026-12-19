@@ -1598,6 +1598,28 @@ class Daemon:
 # ==========================================================================
 # CLI
 # ==========================================================================
+def qr_svg(text):
+    """QR code as inline SVG (Debian package python3-qrcode, no PIL needed); "" if missing."""
+    try:
+        import io
+        import qrcode
+        import qrcode.image.svg
+    except ImportError:
+        return ""
+    try:
+        qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=10, border=2)
+        qr.add_data(text)
+        qr.make(fit=True)
+        img = qr.make_image(image_factory=qrcode.image.svg.SvgPathFillImage)
+        buf = io.BytesIO()
+        img.save(buf)
+        svg = buf.getvalue().decode("utf-8")
+        return svg[svg.index("<svg"):] if "<svg" in svg else ""
+    except Exception as e:                      # never break the login page because of the QR code
+        LOG.debug("QR-Code: %s", e)
+        return ""
+
+
 def read_secret_input():
     """Secrets (password, PIN) come as JSON on stdin, so they never show up in the process list."""
     if sys.stdin is None or sys.stdin.isatty():
@@ -1727,6 +1749,20 @@ def main():
         if a.action in ("exchange", "sms-request", "otp-activate") and cloud_acc:
             raise core.StellantisError("Für %s nicht nötig – Anmeldung mit E-Mail und Passwort"
                                        % clouds.CLOUD_BRANDS[cloud_acc["brand"]]["label"])
+        if a.action == "app-login-link":
+            # iPhone: the LoxActivity app opens the login page in the iOS login sheet
+            # (ASWebAuthenticationSession), gets the redirect with the code back and opens
+            # <back>&stlogin=<redirect> in Safari - like the login helper, no developer tools.
+            sec = read_secret_input()
+            back = str(sec.get("back") or "")
+            if not re.match(r"^https?://[A-Za-z0-9.\-\[\]:]+/[A-Za-z0-9/_.\-]*index\.php\?tab=login&acc=[A-Za-z0-9_\-]+$", back):
+                raise core.StellantisError("Ungültige Rücksprung-Adresse")
+            cl = core.StellantisClient(cfg, a.account)
+            acc = core.account(cfg, a.account) or {}
+            link = "loxactivity://stellantis?" + urllib.parse.urlencode(
+                {"auth": cl.authorize_url(), "back": back, "name": (acc.get("name") or acc.get("brand") or "")[:40]},
+                quote_via=urllib.parse.quote)
+            out({"ok": True, "link": link, "svg": qr_svg(link)})
         if a.action == "auth-url":
             cl = core.StellantisClient(cfg, a.account)
             out({"ok": True, "url": cl.authorize_url(), "redirect": cl.redirect_uri})

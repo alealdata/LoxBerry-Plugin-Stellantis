@@ -81,6 +81,8 @@ function st_veh_legend($vehIds, $useNames, $short = false) {
 pre.st-log{max-height:520px;overflow:auto;background:#222;color:#ddd;padding:8px;font-size:12px}
 table.st-t{border-collapse:collapse;width:100%}table.st-t td,table.st-t th{border-bottom:1px solid #ddd;padding:4px;text-align:left;font-size:13px}
 code{background:#eee;padding:1px 4px;border-radius:3px}
+.lg-iphone summary{cursor:pointer}.lgi-qr svg{width:240px;height:240px;background:#fff;padding:6px;border:1px solid #ddd;border-radius:8px}
+.lg-steps ol.lg-sub{margin:6px 0 8px;padding-left:20px}.lg-steps ol.lg-sub li{margin:3px 0;list-style:decimal;border:0;padding:0;background:none}
 </style>
 <div id="msg" class="st-msg"></div>
 <?php $expiredAccs = st_expired_logins($accs);
@@ -719,6 +721,54 @@ Ohne Helfer geht es weiter wie unten mit den Entwicklertools.</p>
 </div>
 </div>
 
+<details class="lg-helper lg-iphone" id="lgiphone">
+<summary><b>📱 Mit dem iPhone anmelden</b> – App „LoxActivity“, ganz ohne Entwicklertools</summary>
+<p style="margin:8px 0 4px">Die App öffnet die <?=$appName?>-Anmeldung im Anmeldefenster von iOS, bekommt den Code direkt zurück und übergibt ihn hier ans Plugin.
+Voraussetzung: LoxActivity (aus dem LoxBerry-Plugin „Live Activities“) ist auf dem iPhone installiert, und das iPhone ist im selben Netz wie der LoxBerry.</p>
+<div id="lgi_box" class="st-muted">wird geladen …</div>
+</details>
+<script>
+var lgiInfo = null, lgiTimer = null;
+$('#lgiphone').on('toggle', function () {
+    if (!this.open || lgiInfo) return;
+    lgiInfo = 'loading';
+    api('app-login-link', {}, function (r) {
+        if (!r.ok) { $('#lgi_box').html('<span class="st-err">' + $('<i>').text(r.error || 'Fehler').html() + '</span>'); lgiInfo = null; return; }
+        lgiInfo = r;
+        var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+        var h = '';
+        if (ios) {
+            h += '<p><a class="lg-big" data-ajax="false" onclick="lgiPending()" href="' + $('<i>').text(r.link).html() + '">📱 In LoxActivity anmelden</a></p>' +
+                 '<p class="st-muted">Nach der Anmeldung öffnet die App wieder diese Seite – die Anmeldung läuft dann von selbst.</p>';
+        } else {
+            h += r.svg ? '<div class="lgi-qr">' + r.svg + '</div>' : '';
+            h += '<p>' + (r.svg ? '<b>Mit der iPhone-Kamera scannen</b> → „In LoxActivity öffnen“ → anmelden.' :
+                 'QR-Code nicht verfügbar (Paket python3-qrcode fehlt) – diese Seite am iPhone öffnen und dort den Knopf verwenden.') +
+                 ' Danach öffnet das iPhone die Plugin-Seite (ggf. mit LoxBerry-Login) und übernimmt den Code. Diese Seite hier aktualisiert sich dann von selbst.</p>';
+            lgiWatch();
+        }
+        $('#lgi_box').removeClass('st-muted').html(h);
+    });
+});
+function lgiPending() {      // same Safari comes back with the code -> no confirmation needed
+    try { localStorage.setItem('st_login_pending', JSON.stringify({acc: ACC, ts: Date.now()})); } catch (e) {}
+}
+// PC: notice the login done on the iPhone (new token expiry) and reload
+function lgiWatch() {
+    var start = null, n = 0;
+    clearInterval(lgiTimer);
+    lgiTimer = setInterval(function () {
+        if (++n > 120) { clearInterval(lgiTimer); return; }       // about 10 minutes
+        api('info', {}, function (r) {
+            if (!r.ok) return;
+            var v = (r.logged_in ? 1 : 0) + ':' + (r.oauth_expires || '');
+            if (start === null) { start = v; return; }
+            if (v !== start && r.logged_in) { clearInterval(lgiTimer); showMsg(true, 'Am iPhone angemeldet ✔'); setTimeout(function () { location.reload(); }, 1200); }
+        });
+    }, 5000);
+}
+</script>
+
 <ol class="lg-steps">
 <li id="lgs1"><h4>Anmeldeseite öffnen</h4>
 <button class="lg-big" data-role="none" type="button" onclick="openAuth()">🔑 <?=$appName?>-Anmeldeseite öffnen</button>
@@ -731,16 +781,18 @@ Ohne Helfer geht es weiter wie unten mit den Entwicklertools.</p>
 </details>
 </li>
 
-<li id="lgs2"><h4>Im neuen Tab: zuerst <span data-b="chromium-win chromium-mac">Konsole öffnen</span><span data-b="firefox-win firefox-mac safari">Netzwerk-Ansicht öffnen</span>, dann anmelden</h4>
+<li id="lgs2"><h4>Im neuen Tab: zuerst <span data-b="chromium-win chromium-mac">Entwicklertools → Netzwerk öffnen</span><span data-b="firefox-win firefox-mac safari">Netzwerk-Ansicht öffnen</span>, dann anmelden</h4>
 <div data-b="chromium-win">
-Solange die Anmeldeseite angezeigt wird: <?=$K('F12')?> drücken (Reiter <b>Konsole</b> / <i>Console</i>) →
+Solange die Anmeldeseite angezeigt wird: <?=$K('F12')?> drücken → oben den Reiter <b>Netzwerk</b> (<i>Network</i>) wählen →
 danach mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
 <p class="st-muted" style="margin:6px 0 0">Edge fragt beim ersten Mal, ob die Entwicklertools geöffnet werden sollen → „Öffnen“.
-Klappt F12 nicht (z. B. Laptop-Taste mit Fn): <?=$K('Strg', 'Umschalt', 'J')?>.</p>
+Klappt F12 nicht (z. B. Laptop-Taste mit Fn): <?=$K('Strg', 'Umschalt', 'I')?>.
+Tipp: „<b>Protokoll beibehalten</b>“ (<i>Preserve log</i>) anhaken, dann geht der Eintrag nicht verloren.</p>
 </div>
 <div data-b="chromium-mac">
-Solange die Anmeldeseite angezeigt wird: <?=$K('⌥', '⌘', 'J')?> drücken (Reiter <b>Konsole</b> / <i>Console</i>) →
+Solange die Anmeldeseite angezeigt wird: <?=$K('⌥', '⌘', 'I')?> drücken → oben den Reiter <b>Netzwerk</b> (<i>Network</i>) wählen →
 danach mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
+<p class="st-muted" style="margin:6px 0 0">Tipp: „<b>Protokoll beibehalten</b>“ (<i>Preserve log</i>) anhaken, dann geht der Eintrag nicht verloren.</p>
 </div>
 <div data-b="firefox-win">
 Solange die Anmeldeseite angezeigt wird: <?=$K('Strg', 'Umschalt', 'E')?> (Reiter <b>Netzwerkanalyse</b>) →
@@ -760,12 +812,17 @@ danach mit E-Mail und Passwort der <b><?=$appName?></b> anmelden.
 </div>
 </li>
 
-<li id="lgs3"><h4><span data-b="chromium-win chromium-mac">Rote Zeile aus der Konsole kopieren und hier einfügen</span><span data-b="firefox-win firefox-mac safari">Weiterleitungs-Adresse (Location) kopieren und hier einfügen</span></h4>
+<li id="lgs3"><h4><span data-b="chromium-win chromium-mac">Anforderungs-URL des roten Eintrags kopieren und hier einfügen</span><span data-b="firefox-win firefox-mac safari">Weiterleitungs-Adresse (Location) kopieren und hier einfügen</span></h4>
 <div data-b="chromium-win chromium-mac">
-Nach der Anmeldung bleibt die Seite leer – das ist richtig. In der Konsole steht eine rote Zeile wie:
-<div class="lg-console">Failed to launch '<b><?=h($redir)?>?code=…</b>' because the scheme does not have a registered handler.</div>
-Die ganze Zeile markieren, kopieren (<span data-b="chromium-win"><?=$K('Strg', 'C')?></span><span data-b="chromium-mac"><?=$K('⌘', 'C')?></span>), zurück in diesen Tab wechseln und unten einfügen – fertig.
-Der andere Tab kann danach geschlossen werden.
+Nach der Anmeldung zeigt die Seite z. B. „Anmeldung erfolgreich abgeschlossen“ mit einem Knopf <i>Weiter</i> oder bleibt leer – <b>nicht</b> auf Weiter klicken.
+<ol class="lg-sub">
+<li>Im Reiter <b>Netzwerk</b> in der Liste <b>Name</b> den <b style="color:#c62828">rot</b> geschriebenen Eintrag <code>at?code=…</code> suchen
+(meist ganz unten; bei vielen Einträgen ins Filterfeld <code>code=</code> tippen).</li>
+<li><b>Rechtsklick</b> darauf → <b>Kopieren</b> → <b>URL kopieren</b> (<i>Copy → Copy URL</i>).</li>
+<li>Zurück in diesen Tab wechseln und unten einfügen – die Anmeldung startet automatisch. Der andere Tab kann danach geschlossen werden.</li>
+</ol>
+<p class="st-muted" style="margin:4px 0 8px">Alternativ den Eintrag anklicken → rechts <b>Header</b> → <b>Allgemein</b> → Wert bei <b>Anforderungs-URL</b> (<i>Request URL</i>) kopieren. So sieht er aus:</p>
+<div class="lg-console"><b><?=h($redir)?>?code=…&amp;scope=openid%20profile…</b></div>
 </div>
 <div data-b="firefox-win firefox-mac">
 Nach der Anmeldung bleibt die Seite leer oder Firefox fragt, mit welcher Anwendung der Link geöffnet werden soll („Abbrechen“).
@@ -790,8 +847,8 @@ Hier einfügen – fertig:
 <details class="lg-help"><summary>Klappt nicht? Die häufigsten Ursachen</summary>
 <ul>
 <li><b>In der Konsole / Netzwerkanalyse steht nichts:</b> Die Entwicklertools wurden im falschen Tab oder erst nach dem Anmelden geöffnet → Anmeldeseite neu öffnen, <b>zuerst</b> die Entwicklertools, dann anmelden.</li>
-<li><b>Die Anmeldeseite meldet mich sofort an, ohne Passwort:</b> Das ist in Ordnung (der Browser merkt sich die Anmeldung) – die rote Zeile kommt trotzdem, wenn die Entwicklertools vorher offen waren. Sonst Entwicklertools öffnen und die Seite mit <span class="lg-key">F5</span> neu laden.</li>
-<li><b>Chrome/Edge: keine rote Zeile, aber Seite leer:</b> In den Entwicklertools Reiter <b>Netzwerk</b> (<i>Network</i>), ins Filterfeld <code>code=</code> tippen, den Eintrag anklicken und unter <b>Headers</b> die <b>Request URL</b> bzw. den Antwort-Header <b>location</b> kopieren. Auch das kann hier eingefügt werden.</li>
+<li><b>Die Anmeldeseite meldet mich sofort an, ohne Passwort:</b> Das ist in Ordnung (der Browser merkt sich die Anmeldung) – der rote Eintrag kommt trotzdem, wenn die Entwicklertools vorher offen waren. Sonst Entwicklertools öffnen und die Seite mit <span class="lg-key">F5</span> neu laden.</li>
+<li><b>Chrome/Edge: kein roter Eintrag <code>at?code=…</code> im Netzwerk:</b> Alternativ steht der Code im Reiter <b>Konsole</b> in einer roten Zeile <code>Failed to launch '…?code=…'</code> – auch diese Zeile kann hier eingefügt werden. Oder beim Eintrag <code>authorize</code> unter Antwortheader den Wert von <b>location</b> kopieren.</li>
 <li><b>Firefox/Safari: Eintrag verschwunden:</b> „Logs beibehalten“ bzw. „Protokoll beibehalten“ war nicht eingeschaltet → einschalten und Schritt 1–3 wiederholen.</li>
 <li><b>Anderer Browser</b> (Vivaldi, Opera GX …): Chromium-basierte Browser wie Chrome behandeln; im Zweifel Chrome, Edge oder Firefox verwenden.</li>
 <li><b>„invalid_grant“ / abgelaufen:</b> Der Code gilt nur wenige Minuten und nur einmal → Schritt 1–3 zügig neu durchführen.</li>
@@ -806,15 +863,15 @@ Hier einfügen – fertig:
 function lgDone(n) { $('#lgs' + n).addClass('done'); }
 // browser choice: shows the matching keys / developer tool in steps 2 and 3 (auto-detected, remembered)
 var LG_NEXT = {
-    'chromium-win': 'neuer Tab (Strg+T), F12 (Konsole), Adresse einfügen (Strg+V).',
-    'chromium-mac': 'neuer Tab (⌘T), ⌥⌘J (Konsole), Adresse einfügen (⌘V).',
+    'chromium-win': 'neuer Tab (Strg+T), F12 → Reiter Netzwerk, Adresse einfügen (Strg+V).',
+    'chromium-mac': 'neuer Tab (⌘T), ⌥⌘I → Reiter Netzwerk, Adresse einfügen (⌘V).',
     'firefox-win': 'neuer Tab (Strg+T), Strg+Umschalt+E (Netzwerkanalyse, „Logs beibehalten“), Adresse einfügen (Strg+V).',
     'firefox-mac': 'neuer Tab (⌘T), ⌥⌘E (Netzwerkanalyse, „Logs beibehalten“), Adresse einfügen (⌘V).',
     'safari': 'neuer Tab (⌘T), ⌥⌘I → Netzwerk („Protokoll beibehalten“), Adresse einfügen (⌘V).'
 };
 var LG_OPEN = {
-    'chromium-win': 'Im neuen Tab jetzt F12 drücken (Konsole), dann anmelden.',
-    'chromium-mac': 'Im neuen Tab jetzt ⌥⌘J drücken (Konsole), dann anmelden.',
+    'chromium-win': 'Im neuen Tab jetzt F12 drücken → Reiter Netzwerk, dann anmelden.',
+    'chromium-mac': 'Im neuen Tab jetzt ⌥⌘I drücken → Reiter Netzwerk, dann anmelden.',
     'firefox-win': 'Im neuen Tab jetzt Strg+Umschalt+E („Logs beibehalten“), dann anmelden.',
     'firefox-mac': 'Im neuen Tab jetzt ⌥⌘E („Logs beibehalten“), dann anmelden.',
     'safari': 'Im neuen Tab jetzt ⌥⌘I → Netzwerk („Protokoll beibehalten“), dann anmelden.'
@@ -868,7 +925,7 @@ function lgArrival() {
         return;
     }
     // not started from this page (e.g. a link on another website): only after confirmation
-    if (!fresh && !confirm('Eine Anmeldung ist über den Login-Helfer eingetroffen. Für das Konto „' + <?=json_encode($accCur['name'] ?? $acc)?> + '“ übernehmen?')) return;
+    if (!fresh && !confirm('Eine Anmeldung ist eingetroffen (Login-Helfer bzw. iPhone-App). Für das Konto „' + <?=json_encode($accCur['name'] ?? $acc)?> + '“ übernehmen?')) return;
     try { localStorage.removeItem('st_login_pending'); } catch (e) {}
     lgOpened = false; lgDone(1); lgDone(2);
     $('#lgcode').val(raw);
@@ -920,7 +977,7 @@ function exchange() {
     var v = $('#lgcode').val().trim();
     if (!v || lgBusy) return;
     if (!/code=|^[A-Za-z0-9._~\-]{6,}$/.test(v)) {
-        $('#lgstate').html('<span class="st-err">Darin ist kein Code zu finden – bitte die rote Zeile mit „…?code=…“ kopieren.</span>');
+        $('#lgstate').html('<span class="st-err">Darin ist kein Code zu finden – bitte die Anforderungs-URL mit „…?code=…“ kopieren.</span>');
         return;
     }
     lgBusy = true; lgDone(2);

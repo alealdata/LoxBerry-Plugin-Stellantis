@@ -111,11 +111,17 @@ Linux: <code>sh stellantis-login-helfer.sh</code>). Der Helfer meldet beim Betri
 die Anmeldeseite des Plugins mit dem Code, und die Anmeldung läuft von selbst. Der Helfer kennt nur die Adresse deines LoxBerry,
 kein Passwort und keinen Code. Er öffnet die Adresse im <b>Standard-Browser</b> – dort muss die LoxBerry-Oberfläche erreichbar sein.
 Ändert sich die LoxBerry-Adresse, den Helfer neu herunterladen. Entfernen: im Tab Anmeldung beschrieben.</div>
+<div class="tip"><b>Mit dem iPhone – App „LoxActivity“:</b>
+Wer die iOS-App LoxActivity (aus dem LoxBerry-Plugin „Live Activities“) installiert hat, öffnet im Tab „Anmeldung“
+„📱 Mit dem iPhone anmelden“: am iPhone auf <b>„In LoxActivity anmelden“</b> tippen, am PC den <b>QR-Code</b> mit der iPhone-Kamera scannen.
+Die App zeigt die offizielle Anmeldeseite im Anmeldefenster von iOS, bekommt danach den Code direkt zurück und öffnet die Plugin-Seite in Safari –
+die Anmeldung läuft von selbst (beim QR-Code noch einmal „OK“ bestätigen); die PC-Seite aktualisiert sich automatisch.
+Die App sieht kein Passwort und gibt den Code nur an eine Adresse im Heimnetz weiter. Das iPhone muss den LoxBerry erreichen (gleiches WLAN).</div>
 <div class="tip"><b>Ohne Helfer – 3 Schritte im Tab „Anmeldung“:</b>
 <ol style="margin:4px 0">
 <li><b>„Anmeldeseite öffnen“</b> klicken – ein neuer Tab mit der Login-Seite geht auf.</li>
 <li>In diesem Tab <b>zuerst</b> die Entwicklertools öffnen (<kbd>F12</kbd>), <b>dann</b> anmelden.</li>
-<li>Die Weiterleitungs-Adresse mit dem Code kopieren (Chrome/Edge: <b>rote Zeile</b> in der Konsole; Firefox/Safari: Antwort-Header <b>Location</b> in der Netzwerkanalyse) und im Plugin einfügen – die Anmeldung startet von selbst.</li>
+<li>Die Weiterleitungs-Adresse mit dem Code kopieren (Chrome/Edge: roter Eintrag <code>at?code=…</code> im Reiter <b>Netzwerk</b> → Rechtsklick → Kopieren → URL kopieren; Firefox/Safari: Antwort-Header <b>Location</b> in der Netzwerkanalyse) und im Plugin einfügen – die Anmeldung startet von selbst.</li>
 </ol>
 Im Plugin oben <b>„Dein Browser“</b> wählen (wird automatisch erkannt) – die Schritte zeigen dann genau die Tasten und Menüs dieses Browsers.</div>
 </section>
@@ -126,7 +132,7 @@ Im Plugin oben <b>„Dein Browser“</b> wählen (wird automatisch erkannt) – 
 <p><b>Worum es geht:</b> Nach dem Login auf der Stellantis-Seite leitet der Browser auf eine App-Adresse weiter, z. B.</p>
 <pre>mymap://oauth2redirect/at?<span class="hl">code=c8F2-AbCdEf123456...</span>&amp;scope=openid%20profile%20email</pre>
 <p>Diese Adresse ist für die Handy-App gedacht – am PC kann der Browser sie nicht öffnen, die Weiterleitung „verpufft“.
-Die <b>Entwicklertools</b> (Taste <kbd>F12</kbd>) zeigen sie als rote Meldung an. Diese Meldung kopierst du ins Plugin.</p>
+Die <b>Entwicklertools</b> (Taste <kbd>F12</kbd>) zeigen sie im Reiter <b>Netzwerk</b> als roten Eintrag an. Dessen Adresse kopierst du ins Plugin.</p>
 
 <table>
 <tr><th>App</th><th>Die Adresse beginnt mit</th></tr>
@@ -146,8 +152,8 @@ Die <b>Entwicklertools</b> (Taste <kbd>F12</kbd>) zeigen sie als rote Meldung an
 
 <table>
 <tr><th>Browser</th><th>Entwicklertools öffnen</th><th>Wo steht der Code?</th></tr>
-<tr><td>Chrome, Edge, Brave, Opera, Vivaldi (Windows/Linux)</td><td><kbd>F12</kbd> oder <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>J</kbd> → Reiter <b>Konsole</b></td><td>rote Zeile „Failed to launch '…?code=…'“</td></tr>
-<tr><td>Chrome, Edge, Brave, Opera (Mac)</td><td><kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>J</kbd> → Reiter <b>Konsole</b></td><td>rote Zeile „Failed to launch '…?code=…'“</td></tr>
+<tr><td>Chrome, Edge, Brave, Opera, Vivaldi (Windows/Linux)</td><td><kbd>F12</kbd> oder <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>I</kbd> → Reiter <b>Netzwerk</b></td><td>roter Eintrag <code>at?code=…</code> → Rechtsklick → Kopieren → URL kopieren</td></tr>
+<tr><td>Chrome, Edge, Brave, Opera (Mac)</td><td><kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>I</kbd> → Reiter <b>Netzwerk</b></td><td>roter Eintrag <code>at?code=…</code> → Rechtsklick → Kopieren → URL kopieren</td></tr>
 <tr><td>Firefox (Windows/Linux)</td><td><kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>E</kbd> → <b>Netzwerkanalyse</b></td><td>Antwort-Header <b>Location</b> des Eintrags mit Status 302</td></tr>
 <tr><td>Firefox (Mac)</td><td><kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>E</kbd> → <b>Netzwerkanalyse</b></td><td>Antwort-Header <b>Location</b> des Eintrags mit Status 302</td></tr>
 <tr><td>Safari (Mac)</td><td>einmalig Entwicklerfunktionen einschalten, dann <kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>I</kbd> → <b>Netzwerk</b></td><td>Antwort-Header <b>Location</b></td></tr>
@@ -158,21 +164,22 @@ Die <b>Entwicklertools</b> (Taste <kbd>F12</kbd>) zeigen sie als rote Meldung an
 <ol class="steps">
 <li>Im Plugin: Tab <b>Anmeldung</b> → oben das richtige <b>Konto</b> wählen → <b>„Anmeldeseite öffnen“</b>.
 Ein neuer Tab mit der Login-Seite der Marke geht auf (blockiert der Browser das, unter „Adresse kopieren“ die Adresse holen und selbst in einem neuen Tab einfügen).</li>
-<li>In diesem neuen Tab – <b>noch vor dem Anmelden</b> – <kbd>F12</kbd> drücken (oder <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>J</kbd>) und den Reiter <b>Konsole</b> (<i>Console</i>) wählen.</li>
+<li>In diesem neuen Tab – <b>noch vor dem Anmelden</b> – <kbd>F12</kbd> drücken (oder <kbd>Strg</kbd>+<kbd>Umschalt</kbd>+<kbd>I</kbd>) und den Reiter <b>Netzwerk</b> (<i>Network</i>) wählen.
+Am besten <b>„Protokoll beibehalten“</b> (<i>Preserve log</i>) anhaken.</li>
 <li><b>E-Mail und Passwort</b> der Marken-App eingeben, anmelden, ggf. Captcha lösen und den Zugriff bestätigen.</li>
-<li>Die Seite bleibt danach leer oder „hängt“ – <b>das ist richtig</b>. In der <b>Konsole</b> steht jetzt eine rote Meldung wie:
-<div class="screen">Failed to launch '<span class="hl">mymopsdk://oauth2redirect/at?code=c8F2-AbCdEf123456&amp;scope=openid%20profile%20email</span>'
-because the scheme does not have a registered handler.</div></li>
-<li>Die <b>ganze rote Zeile</b> mit der Maus markieren und kopieren (<kbd>Strg</kbd>+<kbd>C</kbd>). Du musst nichts herausschneiden –
-das Plugin findet den Code selbst.</li>
+<li>Die Seite zeigt danach z. B. „Anmeldung erfolgreich abgeschlossen“ mit einem Knopf <i>Weiter</i> oder bleibt leer – <b>das ist richtig</b>, nicht auf Weiter klicken.
+Im Reiter <b>Netzwerk</b> steht in der Liste <b>Name</b> jetzt ein <b>rot</b> geschriebener Eintrag:
+<div class="screen"><span class="hl">at?code=c8F2-AbCdEf123456&amp;scope=openid%20profile%20email&amp;state=</span></div></li>
+<li><b>Rechtsklick</b> auf diesen Eintrag → <b>Kopieren</b> → <b>URL kopieren</b> (<i>Copy → Copy URL</i>).
+Alternativ anklicken → rechts <b>Header</b> → <b>Allgemein</b> → Wert bei <b>Anforderungs-URL</b> (<i>Request URL</i>), z. B.
+<code>mymopsdk://oauth2redirect/at?code=…</code>, kopieren. Du musst nichts herausschneiden – das Plugin findet den Code selbst.</li>
 <li>Zurück im Plugin-Tab ist der Cursor schon im Feld bei Schritt 3 – die Zeile einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>). Die Anmeldung startet automatisch;
 erscheint „✔ Angemeldet – n Fahrzeug(e) gefunden“, ist alles erledigt.</li>
 </ol>
-<p><b>Keine rote Zeile in der Konsole?</b> Reiter <b>Netzwerk</b> (<i>Network</i>) öffnen, oben ins Filterfeld <code>code=</code> tippen,
-den Eintrag (meist rot oder „abgebrochen“/<i>canceled</i>) anklicken → unter <b>Header</b> die <b>Request URL</b> kopieren und im Plugin einfügen.
-Hilft das nicht, den Ablauf mit gesetztem Haken <b>„Protokoll beibehalten“</b> (<i>Preserve log</i>) im Reiter Netzwerk wiederholen.</p>
+<p><b>Kein roter Eintrag?</b> Oben ins Filterfeld <code>code=</code> tippen. Fehlt er weiterhin, den Ablauf mit gesetztem Haken
+<b>„Protokoll beibehalten“</b> wiederholen. Ebenfalls möglich: im Reiter <b>Konsole</b> die rote Zeile <code>Failed to launch '…?code=…'</code> kopieren.</p>
 
-<p>Am <b>Mac</b> gilt dasselbe mit <kbd>⌘</kbd>+<kbd>T</kbd> (neuer Tab), <kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>J</kbd> (Konsole) und <kbd>⌘</kbd>+<kbd>C</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd>.
+<p>Am <b>Mac</b> gilt dasselbe mit <kbd>⌘</kbd>+<kbd>T</kbd> (neuer Tab), <kbd>⌥</kbd>+<kbd>⌘</kbd>+<kbd>I</kbd> (Entwicklertools) und <kbd>⌘</kbd>+<kbd>C</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd>.
 Bei <b>Edge</b> fragt der Browser beim ersten Öffnen der Entwicklertools eventuell nach – „Öffnen“ wählen.</p>
 
 <h3>Mozilla Firefox</h3>

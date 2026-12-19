@@ -11,6 +11,8 @@ Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
   im neuen Tab F12 drücken und anmelden, die rote Konsolenzeile einfügen – die Anmeldung startet automatisch.
   Noch einfacher mit dem **Login-Helfer** (einmalig pro PC, Windows `.reg` / Mac / Linux): nach der Anmeldung nur noch
   „Öffnen“ bestätigen – der Code kommt ohne Entwicklertools von selbst ins Plugin.
+  Oder mit dem **iPhone** über die App LoxActivity (Plugin „Live Activities“): Knopf bzw. QR-Code im Tab Anmeldung,
+  die App nutzt das iOS-Anmeldefenster und übergibt den Code ans Plugin (benötigt `python3-qrcode` für den QR-Code).
   Das Passwort sieht und speichert das Plugin nie
 - Zyklische Abfrage der connectedcar-v4-API (Standard: 60 s): Akku, Reichweite, Ladestatus, Kabel, Laderate, Restladezeit,
   Kapazität/SoH, Tank, Verbrauch, km-Stand, Türen/Verriegelung, Gurte, Klimatisierung, Zündung, Alarm, Position, Wartung …
