@@ -308,7 +308,7 @@ switch ($a) {
     case 'otp-check':
         echo json_encode(st_cli($a));
         break;
-    case 'app-login-link':             // iPhone app LoxActivity: link + QR code for the login sheet
+    case 'app-login-link':             // iPhone (app Scriptable): link + QR code for the login
         $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
         if (!preg_match('/^([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?$/', $host)) {
             echo json_encode(array('ok' => false, 'error' => 'unbekannte LoxBerry-Adresse'));
@@ -319,90 +319,6 @@ switch ($a) {
         $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
         $back = ($https ? 'https' : 'http') . '://' . $host . $path . '/index.php?tab=login&acc=' . rawurlencode($acc);
         echo json_encode(st_cli_secret('app-login-link', array('back' => $back), array('account' => $acc)));
-        break;
-    case 'login-helper':               // GET download, os=win|win-remove|mac|linux
-        // One-time helper for the user's PC: registers the app schemes (mymopsdk:// ...), so the
-        // browser hands the OAuth redirect with the code straight back to this page (no F12).
-        // Schemes as in bin/brands.py.
-        $schemes = array('mymap', 'mymacsdk', 'mymdssdk', 'mymopsdk', 'mymvxsdk');
-        $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
-        if (!preg_match('/^([A-Za-z0-9.\-]+|\[[0-9A-Fa-f:.]+\])(:\d{1,5})?$/', $host)) {
-            header('Content-Type: text/plain; charset=utf-8');
-            http_response_code(400);
-            echo 'Fehler: unbekannte LoxBerry-Adresse';
-            break;
-        }
-        $path = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
-        if (!preg_match('#^[A-Za-z0-9/_.\-]+$#', $path)) $path = '/admin/plugins/stellantis';
-        $https = !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off';
-        $prefix = ($https ? 'https' : 'http') . '://' . $host . $path . '/index.php?tab=login&stlogin=';
-        $os = isset($_GET['os']) ? $_GET['os'] : '';
-        if ($os === 'win' || $os === 'win-remove') {
-            $L = array('Windows Registry Editor Version 5.00', '');
-            foreach ($schemes as $s) {
-                if ($os === 'win-remove') { $L[] = '[-HKEY_CURRENT_USER\\Software\\Classes\\' . $s . ']'; $L[] = ''; continue; }
-                $L[] = '[HKEY_CURRENT_USER\\Software\\Classes\\' . $s . ']';
-                $L[] = '@="URL:Stellantis-Anmeldung (LoxBerry)"';
-                $L[] = '"URL Protocol"=""';
-                $L[] = '';
-                $L[] = '[HKEY_CURRENT_USER\\Software\\Classes\\' . $s . '\\shell\\open\\command]';
-                // rundll32 url.dll,FileProtocolHandler opens the URL in the default browser (no shell, so '&' is harmless)
-                $L[] = '@="rundll32.exe url.dll,FileProtocolHandler ' . $prefix . '%1"';
-                $L[] = '';
-            }
-            $body = implode("\r\n", $L) . "\r\n";
-            $name = $os === 'win' ? 'stellantis-login-helfer.reg' : 'stellantis-login-helfer-entfernen.reg';
-        } elseif ($os === 'mac') {
-            $plist = '';
-            foreach ($schemes as $i => $s) $plist .= " -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:$i string $s'";
-            $body = "#!/bin/bash\n"
-                . "# Stellantis Vehicles (LoxBerry): login helper - catches the app redirect after the login\n"
-                . "# and opens it on the LoxBerry. Remove: delete ~/Applications/Stellantis-Anmeldung.app\n"
-                . "set -e\n"
-                . "APP=\"\$HOME/Applications/Stellantis-Anmeldung.app\"\n"
-                . "mkdir -p \"\$HOME/Applications\"\n"
-                . "rm -rf \"\$APP\"\n"
-                . "SRC=\$(mktemp -t stellantis).applescript\n"
-                . "cat > \"\$SRC\" <<'EOF'\n"
-                . "on open location u\n"
-                . "\tdo shell script \"open \" & quoted form of (\"" . $prefix . "\" & u)\n"
-                . "end open location\n"
-                . "EOF\n"
-                . "osacompile -o \"\$APP\" \"\$SRC\"\n"
-                . "rm -f \"\$SRC\"\n"
-                . "P=\"\$APP/Contents/Info.plist\"\n"
-                . "/usr/libexec/PlistBuddy -c 'Add :LSUIElement bool true' -c 'Add :CFBundleURLTypes array' -c 'Add :CFBundleURLTypes:0 dict'"
-                . " -c 'Add :CFBundleURLTypes:0:CFBundleURLName string Stellantis-Anmeldung' -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array'" . $plist . " \"\$P\"\n"
-                . "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f \"\$APP\"\n"
-                . "echo 'Login-Helfer eingerichtet. Dieses Fenster kann geschlossen werden.'\n";
-            $name = 'stellantis-login-helfer.command';
-        } elseif ($os === 'linux') {
-            $mime = '';
-            foreach ($schemes as $s) $mime .= 'x-scheme-handler/' . $s . ';';
-            $body = "#!/bin/sh\n"
-                . "# Stellantis Vehicles (LoxBerry): login helper - catches the app redirect after the login\n"
-                . "# and opens it on the LoxBerry. Remove: sh stellantis-login-helfer.sh --remove\n"
-                . "set -e\n"
-                . "B=\"\$HOME/.local/bin/stellantis-login\"; D=\"\$HOME/.local/share/applications/stellantis-login.desktop\"\n"
-                . "if [ \"\$1\" = \"--remove\" ]; then rm -f \"\$B\" \"\$D\"; echo 'Login-Helfer entfernt.'; exit 0; fi\n"
-                . "mkdir -p \"\$HOME/.local/bin\" \"\$HOME/.local/share/applications\"\n"
-                . "printf '%s\\n' '#!/bin/sh' 'exec xdg-open \"" . $prefix . "\$1\"' > \"\$B\"\n"
-                . "chmod +x \"\$B\"\n"
-                . "printf '%s\\n' '[Desktop Entry]' 'Type=Application' 'Name=Stellantis-Anmeldung (LoxBerry)' 'NoDisplay=true' \"Exec=\$B %u\" 'MimeType=" . $mime . "' > \"\$D\"\n"
-                . "for s in " . implode(' ', $schemes) . "; do xdg-mime default stellantis-login.desktop x-scheme-handler/\$s; done\n"
-                . "update-desktop-database \"\$HOME/.local/share/applications\" 2>/dev/null || true\n"
-                . "echo 'Login-Helfer eingerichtet.'\n";
-            $name = 'stellantis-login-helfer.sh';
-        } else {
-            header('Content-Type: text/plain; charset=utf-8');
-            http_response_code(400);
-            echo 'Fehler: os=win|win-remove|mac|linux';
-            break;
-        }
-        header('Content-Type: application/octet-stream');
-        header('Content-Disposition: attachment; filename="' . $name . '"');
-        header('Content-Length: ' . strlen($body));
-        echo $body;
         break;
     case 'exchange':
         echo json_encode(st_cli('exchange', array('code' => $p('code'), 'account' => $acc)));

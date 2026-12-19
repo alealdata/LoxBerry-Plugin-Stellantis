@@ -8,11 +8,11 @@ Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
 ## Funktionen
 
 - Anmeldung wie in der HA-Integration, ausschließlich manuell und so einfach wie möglich: „Anmeldeseite öffnen“,
-  im neuen Tab F12 drücken und anmelden, die rote Konsolenzeile einfügen – die Anmeldung startet automatisch.
-  Noch einfacher mit dem **Login-Helfer** (einmalig pro PC, Windows `.reg` / Mac / Linux): nach der Anmeldung nur noch
-  „Öffnen“ bestätigen – der Code kommt ohne Entwicklertools von selbst ins Plugin.
-  Oder mit dem **iPhone** über die App LoxActivity (Plugin „Live Activities“): Knopf bzw. QR-Code im Tab Anmeldung,
-  die App nutzt das iOS-Anmeldefenster und übergibt den Code ans Plugin (benötigt `python3-qrcode` für den QR-Code).
+  im neuen Tab F12 → Reiter Netzwerk, anmelden, beim roten Eintrag `at?code=…` „URL kopieren“ und einfügen –
+  die Anmeldung startet automatisch.
+  Am einfachsten mit dem **iPhone** und der kostenlosen App **Scriptable**: einmalig das Skript „Stellantis Login“
+  aus dem Plugin einfügen, dann im Tab Anmeldung Knopf bzw. QR-Code – das Skript fängt den Code ab und übergibt ihn
+  ans Plugin (QR-Code benötigt `python3-qrcode`).
   Das Passwort sieht und speichert das Plugin nie
 - Zyklische Abfrage der connectedcar-v4-API (Standard: 60 s): Akku, Reichweite, Ladestatus, Kabel, Laderate, Restladezeit,
   Kapazität/SoH, Tank, Verbrauch, km-Stand, Türen/Verriegelung, Gurte, Klimatisierung, Zündung, Alarm, Position, Wartung …
@@ -116,9 +116,9 @@ Schritt-für-Schritt-Anleitung zur manuellen Anmeldung über die Browser-Entwick
 1. ZIP aus `dist/` im LoxBerry unter *Plugin-Verwaltung* installieren (LoxBerry 3.x/4.x, MQTT Gateway muss installiert sein).
    Abhängigkeiten (`python3-requests`, `python3-paho-mqtt`, `python3-pycryptodome`) werden per apt installiert.
 2. **Einstellungen**: Marke und Land wählen, speichern.
-3. **Anmeldung**: „Anmeldeseite öffnen“ → im neuen Tab zuerst F12, dann anmelden → die rote Konsolenzeile
-   (`Failed to launch 'mymap://oauth2redirect/…?code=…'`) ins Plugin einfügen.
-   Oder einmalig den **Login-Helfer** herunterladen und öffnen – dann reicht: anmelden → „Öffnen“ bestätigen.
+3. **Anmeldung**: „Anmeldeseite öffnen“ → im neuen Tab zuerst F12 → Reiter Netzwerk, dann anmelden →
+   roten Eintrag `at?code=…` → Rechtsklick → Kopieren → URL kopieren → ins Plugin einfügen.
+   Oder mit dem iPhone über Scriptable (siehe oben).
 4. Optional **Remote-Befehle**: SMS anfordern, SMS-Code + App-PIN eingeben → aktivieren.
 5. **MQTT Gateway V2** (Standard bei neu installiertem LoxBerry 4): dort in LoxBerry unter *MQTT Gateway → Abonnements*
    einmalig `stellantis/#` eintragen – V2 übernimmt Abonnements von Plugins nicht automatisch (V1 schon).

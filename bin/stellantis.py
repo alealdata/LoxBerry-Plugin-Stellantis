@@ -1750,18 +1750,15 @@ def main():
             raise core.StellantisError("Für %s nicht nötig – Anmeldung mit E-Mail und Passwort"
                                        % clouds.CLOUD_BRANDS[cloud_acc["brand"]]["label"])
         if a.action == "app-login-link":
-            # iPhone: the LoxActivity app opens the login page in the iOS login sheet
-            # (ASWebAuthenticationSession), gets the redirect with the code back and opens
-            # <back>&stlogin=<redirect> in Safari - like the login helper, no developer tools.
+            # iPhone: the script "Stellantis Login" in the free app Scriptable shows the login page,
+            # catches the redirect with the code and opens <back>&stlogin=<redirect> in Safari.
             sec = read_secret_input()
             back = str(sec.get("back") or "")
             if not re.match(r"^https?://[A-Za-z0-9.\-\[\]:]+/[A-Za-z0-9/_.\-]*index\.php\?tab=login&acc=[A-Za-z0-9_\-]+$", back):
                 raise core.StellantisError("Ungültige Rücksprung-Adresse")
             cl = core.StellantisClient(cfg, a.account)
-            acc = core.account(cfg, a.account) or {}
-            link = "loxactivity://stellantis?" + urllib.parse.urlencode(
-                {"auth": cl.authorize_url(), "back": back, "name": (acc.get("name") or acc.get("brand") or "")[:40]},
-                quote_via=urllib.parse.quote)
+            link = "scriptable:///run?" + urllib.parse.urlencode(
+                {"scriptName": "Stellantis Login", "auth": cl.authorize_url(), "back": back}, quote_via=urllib.parse.quote)
             out({"ok": True, "link": link, "svg": qr_svg(link)})
         if a.action == "auth-url":
             cl = core.StellantisClient(cfg, a.account)

@@ -552,9 +552,6 @@ daemon('status');
 .lg-console b{background:#ffe082;color:#000}
 .lg-helper{margin:10px 0;padding:10px 14px;border:2px solid #6dac20;border-radius:8px;background:#f6fbef}
 .lg-helper h4{margin:0 0 6px;font-size:16px}
-.lg-helper .lg-dl{margin:2px 6px 2px 0}
-.lg-helper [data-os]:not(a){margin:4px 0}
-.lg-viahelper #lgs2,.lg-viahelper #lgs3 [data-b]{display:none!important}
 #lgcode{width:100%;min-height:64px;font:13px monospace;padding:8px;box-sizing:border-box;border:2px dashed #6dac20;border-radius:6px}
 .lg-help summary{cursor:pointer;color:#1f3a5f;font-weight:bold}
 .lg-browser{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0;padding:8px 12px;background:#eef3f8;border-radius:8px}
@@ -696,36 +693,20 @@ $('#cl_pw, #cl_pin').on('keydown', function (e) { if (e.key === 'Enter') cloudLo
 <span class="st-muted" id="lgbrowser_hint">automatisch erkannt – bei Bedarf ändern</span>
 </div>
 
-<div class="lg-helper" id="lghelper">
-<h4>⚡ Noch einfacher: Login-Helfer – ganz ohne Entwicklertools</h4>
-<div id="lghelper_off">
-Einmalig auf diesem PC einrichten. Danach reicht: <b>Anmeldeseite öffnen → anmelden → Frage des Browsers „… öffnen?“ mit <i>Öffnen</i> bestätigen</b> –
-der Code kommt von selbst hierher, nichts kopieren.
-<div style="margin:8px 0">
-<a class="st-btn lg-dl" data-ajax="false" data-os="win" href="ajax.php?action=login-helper&amp;os=win"><b>⬇ Login-Helfer für Windows</b></a>
-<a class="st-btn lg-dl" data-ajax="false" data-os="mac" href="ajax.php?action=login-helper&amp;os=mac"><b>⬇ für Mac</b></a>
-<a class="st-btn lg-dl" data-ajax="false" data-os="linux" href="ajax.php?action=login-helper&amp;os=linux"><b>⬇ für Linux</b></a>
-</div>
-<div data-os="win"><b>Windows:</b> Datei <code>stellantis-login-helfer.reg</code> doppelklicken → „Ja“ / „OK“. Ohne Administrator-Rechte, nur für dein Benutzerkonto.</div>
-<div data-os="mac"><b>Mac:</b> Datei <code>stellantis-login-helfer.command</code> mit <b>Rechtsklick → Öffnen</b> starten (wegen der Gatekeeper-Warnung) → Fenster schließen.</div>
-<div data-os="linux"><b>Linux:</b> im Terminal <code>sh ~/Downloads/stellantis-login-helfer.sh</code> ausführen.</div>
-<p class="st-muted" style="margin:6px 0 0">Der Helfer merkt sich nur die Adresse dieses LoxBerry (<?=h($_SERVER['HTTP_HOST'])?>), kein Passwort.
-Ändert sich die Adresse, einfach neu herunterladen.
-Entfernen: <a data-ajax="false" href="ajax.php?action=login-helper&amp;os=win-remove">Windows-Entfernungsdatei</a> doppelklicken ·
-Mac: <code>~/Applications/Stellantis-Anmeldung.app</code> löschen · Linux: <code>sh stellantis-login-helfer.sh --remove</code>.
-Ohne Helfer geht es weiter wie unten mit den Entwicklertools.</p>
-</div>
-<div id="lghelper_on" style="display:none">
-✔ Der Login-Helfer hat auf diesem PC schon funktioniert: <b>Anmeldeseite öffnen → anmelden → „Öffnen“ bestätigen</b> – Schritt 2 und 3 entfallen.
-<a href="#" onclick="lgHelperOff();return false">Helfer nicht mehr verwenden</a>
-</div>
-</div>
-
 <details class="lg-helper lg-iphone" id="lgiphone">
-<summary><b>📱 Mit dem iPhone anmelden</b> – App „LoxActivity“, ganz ohne Entwicklertools</summary>
-<p style="margin:8px 0 4px">Die App öffnet die <?=$appName?>-Anmeldung im Anmeldefenster von iOS, bekommt den Code direkt zurück und übergibt ihn hier ans Plugin.
-Voraussetzung: LoxActivity (aus dem LoxBerry-Plugin „Live Activities“) ist auf dem iPhone installiert, und das iPhone ist im selben Netz wie der LoxBerry.</p>
+<summary><b>📱 Am einfachsten: mit dem iPhone anmelden</b> – ohne Entwicklertools, mit der kostenlosen App „Scriptable“</summary>
+<p style="margin:8px 0 4px"><b>Einmalig einrichten</b> (ca. 1 Minute, am iPhone):</p>
+<ol class="lg-sub">
+<li>Die kostenlose App <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank" rel="noopener"><b>Scriptable</b></a> aus dem App Store installieren.</li>
+<li>Das Anmelde-Skript kopieren: <button class="st-btn" data-role="none" type="button" onclick="lgiCopy()">📋 Skript kopieren</button>
+<span id="lgi_copied" class="st-ok"></span>
+<textarea id="lgi_script" data-role="none" readonly style="width:100%;height:70px;font:11px monospace;margin-top:4px"><?=h((string)@file_get_contents(__DIR__ . '/stellantis-login.js'))?></textarea></li>
+<li>Scriptable öffnen → oben rechts <b>+</b> → Text einfügen → oben auf den Namen tippen und ihn genau <b>Stellantis Login</b> nennen → <b>Fertig</b>.</li>
+</ol>
+<p style="margin:8px 0 4px"><b>Anmelden</b> (jedes Mal):</p>
 <div id="lgi_box" class="st-muted">wird geladen …</div>
+<p class="st-muted" style="margin:6px 0 0">Das Skript zeigt die offizielle <?=$appName?>-Anmeldeseite, fängt danach den Code ab und öffnet damit diese Seite in Safari – die Anmeldung läuft von selbst.
+Es sieht dein Passwort nicht, speichert nichts und gibt den Code nur an einen LoxBerry im Heimnetz weiter. Das iPhone muss den LoxBerry erreichen (gleiches WLAN).</p>
 </details>
 <script>
 var lgiInfo = null, lgiTimer = null;
@@ -738,18 +719,24 @@ $('#lgiphone').on('toggle', function () {
         var ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
         var h = '';
         if (ios) {
-            h += '<p><a class="lg-big" data-ajax="false" onclick="lgiPending()" href="' + $('<i>').text(r.link).html() + '">📱 In LoxActivity anmelden</a></p>' +
-                 '<p class="st-muted">Nach der Anmeldung öffnet die App wieder diese Seite – die Anmeldung läuft dann von selbst.</p>';
+            h += '<p><a class="lg-big" data-ajax="false" onclick="lgiPending()" href="' + $('<i>').text(r.link).html() + '">🔑 Mit Scriptable anmelden</a></p>';
         } else {
             h += r.svg ? '<div class="lgi-qr">' + r.svg + '</div>' : '';
-            h += '<p>' + (r.svg ? '<b>Mit der iPhone-Kamera scannen</b> → „In LoxActivity öffnen“ → anmelden.' :
+            h += '<p>' + (r.svg ? '<b>QR-Code mit der iPhone-Kamera scannen</b> → „In Scriptable öffnen“ → anmelden → in Safari „OK“ bestätigen.' :
                  'QR-Code nicht verfügbar (Paket python3-qrcode fehlt) – diese Seite am iPhone öffnen und dort den Knopf verwenden.') +
-                 ' Danach öffnet das iPhone die Plugin-Seite (ggf. mit LoxBerry-Login) und übernimmt den Code. Diese Seite hier aktualisiert sich dann von selbst.</p>';
+                 ' Diese Seite hier aktualisiert sich danach von selbst.</p>';
             lgiWatch();
         }
         $('#lgi_box').removeClass('st-muted').html(h);
     });
 });
+function lgiCopy() {
+    var t = document.getElementById('lgi_script'), ok = false;
+    t.focus(); t.select(); t.setSelectionRange(0, t.value.length);
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    if (!ok && navigator.clipboard) { navigator.clipboard.writeText(t.value); ok = true; }
+    $('#lgi_copied').text(ok ? '✔ kopiert' : 'Bitte den markierten Text selbst kopieren');
+}
 function lgiPending() {      // same Safari comes back with the code -> no confirmation needed
     try { localStorage.setItem('st_login_pending', JSON.stringify({acc: ACC, ts: Date.now()})); } catch (e) {}
 }
@@ -883,30 +870,10 @@ function openAuth() {
     var w = window.open(url, '_blank');
     if (!w) { $('.lg-alt').prop('open', true); showMsg(false, 'Der Browser hat den neuen Tab blockiert – bitte die Adresse kopieren.'); return; }
     lgOpened = true; lgDone(1);
-    // for the login helper: which account this login is for (the helper opens a new tab without it)
-    try { localStorage.setItem('st_login_pending', JSON.stringify({acc: ACC, ts: Date.now()})); } catch (e) {}
-    showMsg(true, lgHelperOn() ? 'Im neuen Tab anmelden und die Frage „… öffnen?“ mit „Öffnen“ bestätigen.'
-                               : (LG_OPEN[$('#lgbrowser').val()] || LG_OPEN['chromium-win']));
+    showMsg(true, LG_OPEN[$('#lgbrowser').val()] || LG_OPEN['chromium-win']);
 }
-// ---- login helper (scheme handler on the PC opens index.php?tab=login&stlogin=<redirect URL>)
+// ---- arrival with the code from the iPhone (Scriptable opens index.php?tab=login&stlogin=<redirect URL>)
 var LG_REDIR = <?=json_encode($redir)?>;
-function lgHelperOn() { try { return localStorage.getItem('st_helper_ok') === '1'; } catch (e) { return false; } }
-function lgHelperShow() {
-    var on = lgHelperOn();
-    $('#lghelper_off').toggle(!on); $('#lghelper_on').toggle(on);
-    $('.lg-steps').toggleClass('lg-viahelper', on);
-}
-function lgHelperOff() { try { localStorage.removeItem('st_helper_ok'); } catch (e) {} lgHelperShow(); }
-(function () {
-    var ua = navigator.userAgent || '', os = /Macintosh|Mac OS X/.test(ua) ? 'mac' : (/Windows/.test(ua) ? 'win' : 'linux');
-    $('#lghelper [data-os]:not(a)').hide();
-    $('#lghelper div[data-os="' + os + '"]').show();
-    $('#lghelper a.lg-dl[data-os="' + os + '"]').addClass('lg-big').css('color', '#fff');
-    $('#lghelper a.lg-dl').on('click', function () { $('#lghelper div[data-os]').hide(); $('#lghelper div[data-os="' + $(this).data('os') + '"]').show(); });
-    lgHelperShow();
-    // another tab finished the login via the helper -> show the new state here too
-    try { new BroadcastChannel('st_login').onmessage = function (ev) { if (ev.data === 'ok' && !lgBusy && !lgViaHelper) location.reload(); }; } catch (e) {}
-})();
 function lgArrival() {
     var m = /[?&]stlogin=(.*)$/.exec(location.search);
     if (!m) return;
@@ -925,7 +892,7 @@ function lgArrival() {
         return;
     }
     // not started from this page (e.g. a link on another website): only after confirmation
-    if (!fresh && !confirm('Eine Anmeldung ist eingetroffen (Login-Helfer bzw. iPhone-App). Für das Konto „' + <?=json_encode($accCur['name'] ?? $acc)?> + '“ übernehmen?')) return;
+    if (!fresh && !confirm('Eine Anmeldung ist vom iPhone eingetroffen. Für das Konto „' + <?=json_encode($accCur['name'] ?? $acc)?> + '“ übernehmen?')) return;
     try { localStorage.removeItem('st_login_pending'); } catch (e) {}
     lgOpened = false; lgDone(1); lgDone(2);
     $('#lgcode').val(raw);
@@ -986,11 +953,6 @@ function exchange() {
         lgBusy = false;
         if (r.ok) {
             lgDone(3);
-            if (lgViaHelper) {
-                try { localStorage.setItem('st_helper_ok', '1'); } catch (e) {}
-                try { new BroadcastChannel('st_login').postMessage('ok'); } catch (e) {}
-                lgHelperShow();
-            }
             $('#lgstate').html('<span class="st-ok"><b>✔ Angemeldet – ' + (r.vehicles ? r.vehicles.length : 0) + ' Fahrzeug(e) gefunden.</b></span>');
             showMsg(true, 'Angemeldet – ' + (r.vehicles ? r.vehicles.length : 0) + ' Fahrzeug(e) gefunden. Die Daten erscheinen in etwa einer Minute im Tab Fahrzeuge.');
             setTimeout(function () { location.reload(); }, 2500);

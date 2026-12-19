@@ -103,21 +103,17 @@ den das Plugin gegen dauerhafte Zugangs-Tokens tauscht. Danach erneuert das Plug
 Anmeldung ist nur nötig, wenn das Plugin „Anmeldung abgelaufen“ meldet (z. B. nach einer Passwortänderung).</p>
 <p>Die Anmeldung erfolgt in deinem eigenen Browser über die Entwicklertools (<kbd>F12</kbd>). Dein Passwort gibst du nur auf
 der offiziellen Login-Seite der Marke ein – das Plugin bekommt es nie zu sehen und speichert es nicht.</p>
-<div class="tip"><b>Am einfachsten – Login-Helfer (ohne Entwicklertools):</b>
-Im Tab „Anmeldung“ einmalig den <b>Login-Helfer</b> für deinen PC herunterladen
-(Windows: <code>.reg</code>-Datei doppelklicken und bestätigen, ohne Administrator-Rechte; Mac: <code>.command</code>-Datei mit Rechtsklick → Öffnen;
-Linux: <code>sh stellantis-login-helfer.sh</code>). Der Helfer meldet beim Betriebssystem die App-Adresse der Marke
-(z. B. <code>mymopsdk://</code>) an. Nach der Anmeldung fragt der Browser „… öffnen?“ → <b>Öffnen</b> – der Helfer öffnet dann
-die Anmeldeseite des Plugins mit dem Code, und die Anmeldung läuft von selbst. Der Helfer kennt nur die Adresse deines LoxBerry,
-kein Passwort und keinen Code. Er öffnet die Adresse im <b>Standard-Browser</b> – dort muss die LoxBerry-Oberfläche erreichbar sein.
-Ändert sich die LoxBerry-Adresse, den Helfer neu herunterladen. Entfernen: im Tab Anmeldung beschrieben.</div>
-<div class="tip"><b>Mit dem iPhone – App „LoxActivity“:</b>
-Wer die iOS-App LoxActivity (aus dem LoxBerry-Plugin „Live Activities“) installiert hat, öffnet im Tab „Anmeldung“
-„📱 Mit dem iPhone anmelden“: am iPhone auf <b>„In LoxActivity anmelden“</b> tippen, am PC den <b>QR-Code</b> mit der iPhone-Kamera scannen.
-Die App zeigt die offizielle Anmeldeseite im Anmeldefenster von iOS, bekommt danach den Code direkt zurück und öffnet die Plugin-Seite in Safari –
-die Anmeldung läuft von selbst (beim QR-Code noch einmal „OK“ bestätigen); die PC-Seite aktualisiert sich automatisch.
-Die App sieht kein Passwort und gibt den Code nur an eine Adresse im Heimnetz weiter. Das iPhone muss den LoxBerry erreichen (gleiches WLAN).</div>
-<div class="tip"><b>Ohne Helfer – 3 Schritte im Tab „Anmeldung“:</b>
+<div class="tip"><b>Am einfachsten – mit dem iPhone (App „Scriptable“, ohne Entwicklertools):</b>
+<ol style="margin:4px 0">
+<li>Einmalig: die kostenlose App <a href="https://apps.apple.com/app/scriptable/id1405459188" target="_blank">Scriptable</a> installieren.
+Im Plugin Tab „Anmeldung“ → „📱 Mit dem iPhone anmelden“ → <b>Skript kopieren</b> → in Scriptable <b>+</b> → einfügen → Namen genau
+<b>Stellantis Login</b> geben → Fertig.</li>
+<li>Anmelden: am iPhone auf <b>„Mit Scriptable anmelden“</b> tippen – oder am PC den <b>QR-Code</b> mit der iPhone-Kamera scannen.</li>
+<li>Scriptable zeigt die offizielle Anmeldeseite. Nach dem Login fängt das Skript den Code ab und öffnet die Plugin-Seite in Safari –
+die Anmeldung läuft von selbst (beim QR-Code einmal „OK“ bestätigen). Die PC-Seite aktualisiert sich automatisch.</li>
+</ol>
+Das Skript sieht kein Passwort, speichert nichts und gibt den Code nur an einen LoxBerry im Heimnetz weiter (gleiches WLAN nötig).</div>
+<div class="tip"><b>Am PC – 3 Schritte im Tab „Anmeldung“:</b>
 <ol style="margin:4px 0">
 <li><b>„Anmeldeseite öffnen“</b> klicken – ein neuer Tab mit der Login-Seite geht auf.</li>
 <li>In diesem Tab <b>zuerst</b> die Entwicklertools öffnen (<kbd>F12</kbd>), <b>dann</b> anmelden.</li>
