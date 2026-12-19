@@ -1620,6 +1620,28 @@ def qr_svg(text):
         return ""
 
 
+def login_with_code(cl, code):
+    """Exchange the code, then list the vehicles. Once the code is exchanged the login is done and
+    stored - a vehicle list that cannot be loaded (Stellantis servers down) is only a warning."""
+    try:
+        cl.exchange_code(code)
+    except requests.exceptions.RequestException as e:
+        LOG.error("exchange: %s", e)
+        raise core.StellantisError("Der Anmeldeserver von Stellantis antwortet gerade nicht – "
+                                   "bitte später mit einem neuen Code noch einmal versuchen.")
+    try:
+        # one attempt only: the user is waiting, the daemon fetches the vehicles later anyway
+        cl.session.mount("https://", requests.adapters.HTTPAdapter(max_retries=0))
+        return {"ok": True, "vehicles": cl.vehicles()}
+    except core.AuthError:
+        raise
+    except (requests.exceptions.RequestException, core.StellantisError) as e:
+        LOG.warning("Angemeldet, aber Fahrzeugliste nicht abrufbar: %s", e)
+        return {"ok": True, "vehicles": [], "warning":
+                "Angemeldet – Stellantis liefert die Fahrzeuge gerade nicht. "
+                "Das Plugin versucht es automatisch weiter, eine neue Anmeldung ist nicht nötig."}
+
+
 def read_secret_input():
     """Secrets (password, PIN) come as JSON on stdin, so they never show up in the process list."""
     if sys.stdin is None or sys.stdin.isatty():
@@ -1765,8 +1787,7 @@ def main():
             out({"ok": True, "url": cl.authorize_url(), "redirect": cl.redirect_uri})
         if a.action == "exchange":
             cl = core.StellantisClient(cfg, a.account)
-            cl.exchange_code(a.code)
-            out({"ok": True, "vehicles": cl.vehicles()})
+            out(login_with_code(cl, a.code))
         if a.action == "vehicles":
             out({"ok": True, "vehicles": core.StellantisClient(cfg, a.account).vehicles()})
         if a.action in ("logo-catalog", "logo-svg", "logo-apply", "logo-reset"):

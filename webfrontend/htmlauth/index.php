@@ -951,7 +951,12 @@ function exchange() {
     $('#lgstate').text('Anmeldung läuft …');
     api('exchange', {code: v}, function (r) {
         lgBusy = false;
-        if (r.ok) {
+        if (r.ok && r.warning) {          // logged in, only the vehicle list could not be loaded
+            lgDone(3);
+            $('#lgstate').html('<span class="st-ok"><b>✔ ' + $('<i>').text(r.warning).html() + '</b></span>');
+            showMsg(true, r.warning);
+            setTimeout(function () { location.reload(); }, 8000);
+        } else if (r.ok) {
             lgDone(3);
             $('#lgstate').html('<span class="st-ok"><b>✔ Angemeldet – ' + (r.vehicles ? r.vehicles.length : 0) + ' Fahrzeug(e) gefunden.</b></span>');
             showMsg(true, 'Angemeldet – ' + (r.vehicles ? r.vehicles.length : 0) + ' Fahrzeug(e) gefunden. Die Daten erscheinen in etwa einer Minute im Tab Fahrzeuge.');
