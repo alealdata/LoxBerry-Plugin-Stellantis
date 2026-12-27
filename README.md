@@ -35,6 +35,8 @@ Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
   (`<Fahrzeug> lock`, nur von erlaubten Absendern, Standard: Miniserver-IP)
 - Friendly Name pro Fahrzeug (Einstellungen → Fahrzeuge); optional statt der VIN in MQTT-Topics, UDP und
   Loxone-Eingängen (`stellantis/e-208/battery`). Befehle akzeptieren VIN und Name; alte Topics werden beim Umstellen gelöscht
+- Meldung bei abgelaufener Anmeldung: LoxBerry-Benachrichtigung (auch per E-Mail, wenn dort eingerichtet) und der Wert
+  `stellantis/daemon/login_expired` (0/1) per MQTT und UDP, z. B. für eine Push-Nachricht aus Loxone
 - MQTT abschaltbar (Einstellungen → „MQTT aktivieren“)
 - Texte (Adresse, Ladestatus, Befehlsergebnis …) optional direkt per HTTP an virtuelle Texteingänge des Miniservers
 - Loxone-Vorlagen zum Download (Tab „Loxone“): virtueller UDP-Eingang (Plugin-UDP und MQTT Gateway im UDP-Modus),
@@ -56,7 +58,12 @@ km-Stand, Strecke, Dauer, Ø-Geschwindigkeit, Akku/Tank, Zweck (Privat/Dienstlic
 Anzeige auf der Karte, Filter nach Zeitraum und Fahrzeug, Download als Excel-Datei (.xlsx) für den gewählten Zeitraum.
 Routenkarte mit eigenem Zeitraum (Datum + Uhrzeit, Schnellwahl heute/gestern/7 Tage/wie Tabelle): alle gefahrenen
 Strecken farbig, laufende Fahrt live (rot, optional alle 30 s aktualisiert), Legende mit Zoom auf einzelne Routen.
-Werte für Loxone: `trip_active`, `last_trip_km`, `last_trip_min`, `last_trip_end_lox`.
+
+**Ladungen:** Darunter steht jede Ladung mit Ort, Akkustand, kWh, Leistung und Dauer. Die kWh sind die Energie im Akku,
+ohne Ladeverluste. Werte für Loxone: `last_charge_kwh`, `last_charge_percent`, `last_charge_min`, `last_charge_kw`,
+`last_charge_km`, `last_charge_end_lox`.
+
+Fahrten: Werte für Loxone: `trip_active`, `last_trip_km`, `last_trip_min`, `last_trip_end_lox`.
 
 ## Mehrere Konten / Marken
 
@@ -71,6 +78,7 @@ Bestehende Installationen werden automatisch zum ersten Konto – keine neue Anm
 Wie in der HA-Integration melden sich diese Konten mit **E-Mail, Passwort und optional der PIN der App** an
 (Tab Anmeldung, nach Wahl von Marke und Region). Die Zugangsdaten werden auf dem LoxBerry gespeichert (Datei 0600, im Voll-Backup).
 Uconnect wird alle 5 min, Leapmotor alle 2 min abgefragt; Remote-Befehle brauchen nur die PIN, keine SMS.
+Leapmotor (außer T03): Ladelimit 15–100 %, Startzeit und Ladeplan ein/aus im Fahrzeug; alle Modelle: Akku vorheizen.
 Leapmotor lädt bei der ersten Anmeldung das App-Zertifikat von `markoceri/leapmotor-certs` und braucht `python3-cryptography`.
 Eine abgelehnte Anmeldung wird nicht wiederholt, bis neue Daten eingegeben werden.
 
@@ -152,6 +160,8 @@ plugin.cfg                 Plugin-Metadaten
 bin/stellantis.py          Daemon + CLI (wird von der Weboberfläche aufgerufen)
 bin/stellantis_core.py     OAuth, REST-API, OTP/MQTT-Token, Statusmapping, Befehle
 bin/brands.py              Marken/Länder/Client-IDs
+bin/charges.py             Ladeliste, letzte Ladung
+bin/notify.py              LoxBerry-Benachrichtigung
 bin/clouds.py              Uconnect (Fiat, Jeep …) und Leapmotor, ABRP
 bin/stellantis.sh          start|stop|restart|status
 daemon/daemon              Start beim Booten

@@ -27,6 +27,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import stellantis_core as core  # noqa: E402
 import brands  # noqa: E402
+import charges  # noqa: E402
 import templates  # noqa: E402
 import ha_sync  # noqa: E402
 import clouds  # noqa: E402  Uconnect / Leapmotor accounts
@@ -152,6 +153,7 @@ class RemoteLink:
         self.refresh_needed = False
         self.status = ""
         self.resubscribe_at = 0
+        self.routine = False             # reconnect after the regular token renewal: log as DEBUG only
 
     def name(self):
         try:
@@ -224,7 +226,9 @@ class RemoteLink:
         def on_connect(cl, _u, _f, rc):
             if rc == 0:
                 self.connected = True
-                LOG.info("[%s] Mit Stellantis-MQTT verbunden (%s:%s)", self.name(), core.MQTT_SERVER, core.MQTT_PORT)
+                LOG.log(logging.DEBUG if self.routine else logging.INFO, "[%s] Mit Stellantis-MQTT verbunden (%s:%s)",
+                        self.name(), core.MQTT_SERVER, core.MQTT_PORT)
+                self.routine = False
                 topics = ["%s%s/#" % (core.MQTT_RESP_TOPIC, cid)]
                 if self.d.cfg.get("mqtt_live_updates", True):
                     topics += ["%s%s" % (core.MQTT_EVENT_TOPIC, vin) for vin in self.vins()]
@@ -251,6 +255,7 @@ class RemoteLink:
         def on_disconnect(_cl, _u, rc):
             self.connected = False
             if rc != 0:
+                self.routine = False
                 LOG.warning("[%s] Stellantis-MQTT getrennt: %s", self.name(), mqtt_error_text(rc))
                 self.set_status("getrennt: %s" % mqtt_error_text(rc))
                 if rc in (5, 11):   # connection refused / auth error -> fresh token (like HA)
@@ -315,9 +320,11 @@ class RemoteLink:
                 self.retry_at = 0 if isinstance(e, core.AuthError) else time.time() + 1800
                 self.refresh_needed = False
                 return
+            self.routine = self.connected and not self.refresh_needed
             self.refresh_needed = False
             if token != self.token:
-                LOG.info("[%s] neues Token – Verbindung wird neu aufgebaut", self.name())
+                LOG.log(logging.DEBUG if self.routine else logging.INFO,
+                        "[%s] neues Token – Verbindung wird neu aufgebaut", self.name())
                 self.stop()
                 self.retry_at = 0
                 self.ensure()
@@ -326,6 +333,10 @@ class RemoteLink:
 # ==========================================================================
 # Daemon
 # ==========================================================================
+LOGIN_NOTIFY_FILE = os.path.join(core.DATADIR, "login_notify.json")
+POLL_HANG = 600                       # s; a poll running longer counts as hanging (watchdog restarts)
+
+
 class Daemon:
     def __init__(self):
         load_mqtt()
@@ -344,6 +355,15 @@ class Daemon:
         self.values = {}              # vin -> flat values
         self.maintenance = {}         # vin -> json
         self.next_poll = 0
+        self.poll_thread = None       # polling runs in its own thread, so commands never wait for it
+        self.poll_started = 0
+        self.backoff = 0
+        self.login_flag = None        # last sent daemon/login_expired
+        self.login_send_at = 0
+        self.login_test_until = 0
+        self.login_notified = core.read_json(LOGIN_NOTIFY_FILE, {}) or {}   # account id -> time of the reported expiry
+        self.notify_thread = None
+        self.notify_retry_at = 0
         self.error = None
         self.history = []             # command history
         self.pending = {}             # correlation_id -> {...}
@@ -374,6 +394,7 @@ class Daemon:
         self.udp_full_at = 0         # next full UDP resend (every 5 min)
         self.recorder = None         # Fahrtenbuch
         self.last_trip = {}          # vin -> last finished trip
+        self.charges = None          # charge log
         self.place_state = {}       # vin -> {"id": place id, "since": ts}
         self.stops = {}             # vin -> current parking stop (learning)
         self.learner = None
@@ -746,7 +767,7 @@ class Daemon:
         if not parts:
             return
         vin = None
-        if parts[0] not in core.COMMANDS and parts[0] != "set_charge_limit":   # VIN or vehicle name first
+        if parts[0] not in core.ALL_COMMANDS and parts[0] != "set_charge_limit":   # VIN or vehicle name first
             vin = self.resolve_vin(parts.pop(0))
             if not vin:
                 LOG.warning("UDP: unbekanntes Fahrzeug in '%s'", text[:80])
@@ -755,7 +776,7 @@ class Daemon:
             return
         cmd = parts[0]
         param = parts[1] if len(parts) > 1 else None
-        if cmd not in core.COMMANDS and cmd != "set_charge_limit":
+        if cmd not in core.ALL_COMMANDS and cmd != "set_charge_limit":
             LOG.warning("UDP: unbekannter Befehl '%s'", cmd)
             return
         LOG.info("UDP-Befehl von %s: %s", sender, text[:80])
@@ -766,6 +787,7 @@ class Daemon:
         with self.lock:
             snapshot = [(vin, dict(vals)) for vin, vals in self.values.items()]
         self.pub_cache = {}                    # broker may have lost the retained values
+        self.login_send_at = 0
         for vin, vals in snapshot:
             self.publish_vehicle(vin, vals, mqtt_only=True)
 
@@ -885,7 +907,7 @@ class Daemon:
             self.history.insert(0, entry)
             del self.history[50:]
         if vin and vin in self.vins():
-            status = "%s: %s" % (core.COMMAND_LABELS.get(cmd, cmd), text)
+            status = "%s: %s" % ("Ladelimit setzen" if cmd == "set_charge_limit" else core.COMMAND_LABELS.get(cmd, cmd), text)
             self.publish("%s/command_status" % self.vid(vin), status, force=True)   # repeated results count too
             self.publish("%s/command_code" % self.vid(vin), code, force=True)
             self.text_push(vin, {"command_status": status})
@@ -907,10 +929,19 @@ class Daemon:
                 limit = max(0, min(100, int(float(param))))
             except (TypeError, ValueError):
                 return
+            acc_id = self.vehicle_account(vin)
+            if clouds.is_cloud_account(core.account(self.cfg, acc_id)):
+                if not self.cfg.get("remote_commands"):
+                    self.add_history(vin, cmd, "Remote-Befehle nicht aktiviert")
+                else:
+                    self.send_cloud_command(acc_id, vin, cmd, limit)     # Leapmotor: stored in the car
+                return
             cfg = core.load_config()
             cfg.setdefault("vehicles", {}).setdefault(vin, {})["charge_limit"] = limit
             core.save_config(cfg)
             with self.lock:                 # show the new limit right away (web page, value page)
+                # also in the active config: a poll running right now must not bring back the old limit
+                self.cfg.setdefault("vehicles", {}).setdefault(vin, {})["charge_limit"] = limit
                 if vin in self.values:
                     self.values[vin]["charge_limit_setting"] = limit
             self.publish("%s/charge_limit_setting" % self.vid(vin), limit)
@@ -985,6 +1016,8 @@ class Daemon:
             self.add_history(vin, cmd, "abgelehnt: ein anderer Befehl läuft noch")
             return
         cl = self.get_client(acc_id)
+        if cmd == "charge_time" and not param:
+            param = ((self.cfg.get("vehicles") or {}).get(vin) or {}).get("charge_time", "22:00")
         self.cloud_busy.add(vin)
         self.add_history(vin, cmd, "gesendet – warte auf Antwort")
 
@@ -1075,7 +1108,7 @@ class Daemon:
                 auth_failed.append(acc_id)
             except Exception as e:  # noqa: BLE001
                 self.acc_errors[acc_id] = "Abfrage fehlgeschlagen: %s" % e
-                LOG.warning("[%s] Abfrage fehlgeschlagen: %s", name, e)
+                LOG.debug("[%s] Abfrage fehlgeschlagen: %s", name, e)      # set_error() logs it once
         self.rebuild_vehicle_list()
         total = sum(core.RATE.stats(a["id"])["requests_24h"] for a in accs)
         self.publish("daemon/api_requests_24h", total)
@@ -1149,6 +1182,9 @@ class Daemon:
                                        self.cfg.get("battery_values_correction"), self.values.get(vin))
                 vcfg = (self.cfg.get("vehicles") or {}).get(vin, {})
                 vals["charge_limit_setting"] = int(vcfg.get("charge_limit", 0) or 0)
+                limit = (st.get("chargingPlan") or {}).get("percent")
+                if limit is not None:              # Leapmotor: the limit is held by the car
+                    vals["charge_limit_setting"] = int(float(limit))
                 vals["name"] = core.vehicle_name(self.cfg, vin)
                 vals["account"] = cl.account.get("name") or acc_id
                 vals["online"] = 1
@@ -1157,6 +1193,7 @@ class Daemon:
             self.add_address(vin, vals)
             self.add_place(vin, vals)
             self.trip_update(vin, vals)
+            self.charge_update(vin, vals)
             self.publish_vehicle(vin, vals)
             self.check_autostop(vin, vals)
             self.abrp_push(vin, vals)
@@ -1173,7 +1210,8 @@ class Daemon:
             LOG.warning("ABRP %s: %s", vin, text)
         elif ok and not prev.get("ok", True):
             LOG.info("ABRP %s: wieder ok", vin)
-        self.abrp_state[vin] = {"ts": int(time.time()), "ok": ok, "text": text}
+        with self.lock:
+            self.abrp_state[vin] = {"ts": int(time.time()), "ok": ok, "text": text}
 
     def add_address(self, vin, vals):
         """Reverse geocode latitude/longitude into street, house number, postcode and city."""
@@ -1272,6 +1310,20 @@ class Daemon:
             vals["last_trip_min"] = lt.get("duration_min")
             vals["last_trip_end_lox"] = core.lox_time(lt.get("end_ts"))
 
+    def charge_update(self, vin, vals):
+        """Charge log and "last charge" outputs; a problem here must never stop the polling."""
+        try:
+            if self.charges is None:
+                self.charges = charges.ChargeRecorder()
+            done = self.charges.update(vin, core.vehicle_name(self.cfg, vin), vals)
+            if done:
+                LOG.info("Ladung %s: %s kWh, %s %%, %d min", core.vehicle_name(self.cfg, vin),
+                         "?" if done["kwh"] is None else done["kwh"],
+                         "?" if done["percent"] is None else done["percent"], done["duration_min"])
+            vals.update(charges.values(self.charges.last.get(vin)))
+        except Exception as e:  # noqa: BLE001
+            LOG.warning("Ladeliste: %s", e)
+
     def logbook_interval(self):
         try:
             iv = max(30, min(600, int(self.cfg.get("logbook_interval", 60))))
@@ -1356,6 +1408,8 @@ class Daemon:
         if vals.get("charging") != 1:
             self.autostop_sent.pop(vin, None)
             return
+        if clouds.is_cloud_account(core.account(self.cfg, self.vehicle_account(vin))):
+            return                      # no "stop charging" command there; Leapmotor keeps the limit in the car
         if limit and vals.get("battery") is not None and vals["battery"] >= limit and not self.autostop_sent.get(vin):
             LOG.info("Ladelimit %s%% erreicht (%s%%) – Laden wird gestoppt", limit, vals["battery"])
             self.autostop_sent[vin] = True
@@ -1456,6 +1510,8 @@ class Daemon:
         requests timeout covers."""
         if not force and time.time() - getattr(self, "_hb_at", 0) < 30:
             return
+        if not force and self.polling() and time.time() - self.poll_started > POLL_HANG:
+            return                               # hanging poll thread: let the watchdog restart us
         self._hb_at = time.time()
         try:
             with open(os.path.join(core.LOGDIR, "heartbeat"), "w") as f:
@@ -1470,8 +1526,134 @@ class Daemon:
                 os.remove(path)
             except OSError:
                 pass
-            if item and time.time() - item.get("ts", 0) < 300:
+            if not item or time.time() - item.get("ts", 0) >= 300:
+                continue
+            if item.get("cmd") == "login_test":
+                self.login_test()
+            else:
                 self.cmd_queue.put(item)
+
+    # ---------------------------------------------------------------- expired login
+    def expired_logins(self):
+        """{account id: (name, time)} of all logins rejected by the manufacturer."""
+        out = {}
+        for acc in core.accounts(self.cfg):
+            if clouds.is_cloud_account(acc):
+                ts = clouds.load_credentials(acc["id"]).get("rejected")
+            else:
+                ts = (core.load_tokens(acc["id"]).get("oauth") or {}).get("expired")
+            if ts:
+                out[acc["id"]] = (acc.get("name") or acc["id"], int(ts))
+        return out
+
+    def check_login(self):
+        """Tell the user about an expired login: value daemon/login_expired (MQTT + UDP, for a push
+        message by Loxone) and one LoxBerry notification per expiry; removed after the new login."""
+        now = time.time()
+        if now < getattr(self, "_login_at", 0) and self.login_send_at:
+            return
+        self._login_at = now + 5
+        expired = self.expired_logins()
+        flag = 1 if expired or now < self.login_test_until else 0
+        if flag != self.login_flag or now >= self.login_send_at:
+            self.login_flag, self.login_send_at = flag, now + 300
+            self.publish("daemon/login_expired", flag, force=True)
+            self.udp_daemon("login_expired", flag)
+        self.notify_logins(expired)
+
+    def udp_daemon(self, key, value):
+        """One plugin value (no vehicle) as UDP datagram '<topic>/daemon/<key>=<value>'."""
+        if not self.cfg.get("udp_enabled"):
+            return
+        ip = core.resolve_miniserver_ip(self.cfg.get("udp_ms", "1"))
+        if not ip:
+            return
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.sendto(templates.udp_line(self.topic, "daemon", key, value).encode("utf-8"),
+                         (ip, int(self.cfg.get("udp_port", 7050))))
+        except (OSError, ValueError, TypeError) as e:
+            LOG.warning("UDP an %s fehlgeschlagen: %s", ip, e)
+
+    def notify_logins(self, expired):
+        new = {k: v for k, v in expired.items() if self.login_notified.get(k) != v[1]} \
+            if self.cfg.get("notify_login", True) else {}
+        gone = [k for k in self.login_notified if k not in expired]
+        if not (new or gone) or time.time() < self.notify_retry_at or \
+                (self.notify_thread is not None and self.notify_thread.is_alive()):
+            return
+        self.notify_retry_at = time.time() + 600          # only used again if this attempt fails
+
+        def work():
+            try:
+                import notify
+                if gone:
+                    notify.clear()
+                    # other accounts may still be expired: their message was removed too -> send it again
+                    self.login_notified = {}
+                else:
+                    for k, (name, ts) in new.items():
+                        notify.send("Stellantis Vehicles: Die Anmeldung für „%s“ ist abgelaufen (%s Uhr). Es kommen keine "
+                                    "Fahrzeugdaten mehr. Bitte im Plugin im Tab „Anmeldung“ neu anmelden."
+                                    % (name, time.strftime("%d.%m.%Y %H:%M", time.localtime(ts))))
+                        self.login_notified = dict(self.login_notified, **{k: ts})
+                        LOG.info("LoxBerry-Benachrichtigung gesendet: Anmeldung für %s abgelaufen", name)
+                core.write_json(LOGIN_NOTIFY_FILE, self.login_notified)
+                self.notify_retry_at = 0
+            except Exception as e:  # noqa: BLE001
+                LOG.warning("LoxBerry-Benachrichtigung: %s", e)
+
+        self.notify_thread = threading.Thread(target=work, name="notify", daemon=True)
+        self.notify_thread.start()
+
+    def login_test(self):
+        """Test button: login_expired = 1 for one minute (the LoxBerry message is sent by the CLI)."""
+        LOG.info("Test: login_expired wird für 60 Sekunden auf 1 gesetzt")
+        self.login_test_until = time.time() + 60
+        self.login_send_at = 0
+
+    # ---------------------------------------------------------------- poll thread
+    def polling(self):
+        return self.poll_thread is not None and self.poll_thread.is_alive()
+
+    def start_poll(self):
+        self.poll_started = time.time()
+        # requests for an earlier poll arriving while this one runs (min(next_poll, ...)) are kept
+        self.next_poll = float("inf")
+        self.poll_thread = threading.Thread(target=self.poll_once, name="poll", daemon=True)
+        self.poll_thread.start()
+
+    def poll_once(self):
+        """One poll incl. error handling; sets the time of the next one."""
+        wait = 60
+        try:
+            self.poll()
+            self.backoff = 0
+            if time.time() >= self.pub_full_at:       # this poll published everything
+                self.pub_full_at = time.time() + 900
+            if time.time() >= self.udp_full_at:
+                self.udp_full_at = time.time() + 300
+            wait = self.interval()
+            if self.recorder is not None and self.recorder.any_active():
+                # trip in progress: record the position in the Fahrtenbuch interval
+                wait = min(wait, self.logbook_interval())
+        except core.AuthError as e:
+            if not self.error:
+                self.set_error("Anmeldung nötig: %s" % e)
+            # no login / rejected login: poll() only reads the token files (no request to
+            # Stellantis), so check every minute and pick up a new login quickly
+            wait = 60
+        except Exception as e:  # noqa: BLE001
+            self.backoff = min(self.backoff + 1, 5)
+            if str(e) != self.error:                  # poll() has already reported account errors
+                self.set_error("Abfrage fehlgeschlagen: %s" % e)
+            wait = (60, 120, 300, 600, 900)[self.backoff - 1]
+        finally:
+            self.next_poll = min(self.next_poll, time.time() + wait)
+        try:
+            self.write_state()
+        except Exception as e:  # noqa: BLE001
+            LOG.exception("state.json: %s", e)
 
     # ---------------------------------------------------------------- main loop
     def acquire_single_instance(self):
@@ -1515,11 +1697,12 @@ class Daemon:
             LOG.warning("Plugin-Logo: %s", e)
         self.start_local()
         self.start_udp_listener()
-        backoff = 0
         while not self.stop.is_set():
             self.heartbeat()
             # every step is guarded: one failing part must never end the daemon
-            for step in (self.reload_config_if_changed, self.process_spool):
+            for step in (self.reload_config_if_changed, self.process_spool, self.check_login):
+                if step == self.reload_config_if_changed and self.polling():
+                    continue                     # new settings right after the running poll
                 try:
                     step()
                 except Exception as e:  # noqa: BLE001
@@ -1529,32 +1712,8 @@ class Daemon:
                     self.send_command(self.cmd_queue.get_nowait())
                 except Exception as e:  # noqa: BLE001
                     LOG.exception("Befehl fehlgeschlagen: %s", e)
-            if time.time() >= self.next_poll:
-                try:
-                    self.poll()
-                    backoff = 0
-                    if time.time() >= self.pub_full_at:       # this poll published everything
-                        self.pub_full_at = time.time() + 900
-                    if time.time() >= self.udp_full_at:
-                        self.udp_full_at = time.time() + 300
-                    self.next_poll = time.time() + self.interval()
-                    if self.recorder is not None and self.recorder.any_active():
-                        # trip in progress: record the position in the Fahrtenbuch interval
-                        self.next_poll = min(self.next_poll, time.time() + self.logbook_interval())
-                except core.AuthError as e:
-                    if not self.error:
-                        self.set_error("Anmeldung nötig: %s" % e)
-                    # no login / rejected login: poll() only reads the token files (no request to
-                    # Stellantis), so check every minute and pick up a new login quickly
-                    self.next_poll = time.time() + 60
-                except Exception as e:  # noqa: BLE001
-                    backoff = min(backoff + 1, 5)
-                    msg = str(e)
-                    if not msg.startswith("Abfrage fehlgeschlagen"):    # poll() may have prefixed it already
-                        msg = "Abfrage fehlgeschlagen: %s" % msg
-                    self.set_error(msg)
-                    self.next_poll = time.time() + (60, 120, 300, 600, 900)[backoff - 1]
-                self.write_state()
+            if time.time() >= self.next_poll and not self.polling():
+                self.start_poll()
             if time.time() >= self.remote_check_at:      # token file etc. only every 5 s, not every second
                 self.remote_check_at = time.time() + 5
                 try:
@@ -1576,6 +1735,9 @@ class Daemon:
                 break
             self.stop.wait(1)
         LOG.info("Daemon wird beendet")
+        if self.polling():
+            # let a running poll finish (a token renewal must not be cut off); "stop" kills after 15 s
+            self.poll_thread.join(12 if self.stop.is_set() else 120)
         try:
             if self.learner:
                 self.learner.save(force=True)
@@ -1855,6 +2017,13 @@ def main():
                  "mqtt_token": bool((tok.get("mqtt") or {}).get("refresh_token")),
                  "otp_used_24h": len([t for t in tok.get("otp_used", []) if t > core.now_ts() - 86400]),
                  "mqtt_refresh_expires": (tok.get("mqtt") or {}).get("refresh_expires_at")})
+        if a.action == "notify-test":
+            core.write_json(os.path.join(core.SPOOL_DIR, "%d_test.json" % (time.time() * 1000)),
+                            {"cmd": "login_test", "ts": core.now_ts()})
+            import notify
+            notify.send("Stellantis Vehicles: Test – so meldet sich das Plugin, wenn die Anmeldung abgelaufen ist.",
+                        error=False, name="test")
+            out({"ok": True})
         if a.action == "command":
             if not a.cmd:
                 raise core.StellantisError("--cmd fehlt")
@@ -2001,6 +2170,12 @@ def main():
             with open(path, "wb") as fh:
                 fh.write(data)
             out({"ok": True, "path": path, "name": name, "count": len(trips)})
+        if a.action == "charges":
+            import logbook
+            sec = read_secret_input()
+            lst = charges.query(logbook.parse_day(sec.get("from")), logbook.parse_day(sec.get("to"), end=True),
+                                sec.get("vin") or None)
+            out({"ok": True, "charges": lst, "total_kwh": round(sum(c.get("kwh") or 0 for c in lst), 1)})
         if a.action == "logbook-route":
             import logbook
             sec = read_secret_input()          # {"from": "YYYY-MM-DDTHH:MM", "to": "...", "vin": "..."}

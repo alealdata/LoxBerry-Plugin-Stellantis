@@ -215,6 +215,24 @@ Bei <b>Edge</b> fragt der Browser beim ersten Öffnen der Entwicklertools eventu
 
 <!-- ======================================================================= -->
 <section id="konten">
+<h2 id="login-meldung">3.2 Meldung, wenn die Anmeldung abgelaufen ist</h2>
+<p>Lehnt Stellantis die gespeicherte Anmeldung ab, meldet sich das Plugin auf drei Wegen:</p>
+<ul>
+<li><b>Im Plugin:</b> roter Hinweis in jedem Tab.</li>
+<li><b>Im LoxBerry:</b> eine Benachrichtigung. Ist in LoxBerry der Mailserver eingerichtet, kommt sie auch per E-Mail.
+Nach der neuen Anmeldung verschwindet sie von selbst. Abschaltbar im Tab Einstellungen.</li>
+<li><b>In Loxone:</b> der Wert <code>stellantis/daemon/login_expired</code> (0 = in Ordnung, 1 = abgelaufen), per MQTT und per UDP.
+Damit schickt dir der Miniserver eine <b>Push-Nachricht aufs Handy</b>.</li>
+</ul>
+<h3>Push-Nachricht in Loxone einrichten</h3>
+<ol>
+<li>Im Tab <b>Loxone</b> die Vorlage UDP oder MQTT neu herunterladen und einlesen. Sie enthält den Eingang
+„Stellantis Anmeldung abgelaufen“. Ohne Vorlage: im vorhandenen virtuellen UDP-Eingang einen Befehl mit der Befehlserkennung
+<code>stellantis/daemon/login_expired=\v</code> anlegen.</li>
+<li>Den Eingang in Loxone Config mit einer Push-Benachrichtigung verbinden, Text zum Beispiel „Opel: bitte im LoxBerry neu anmelden“.</li>
+<li>In den Miniserver speichern, dann im Plugin unter <b>Einstellungen → Meldung testen</b> drücken. Der Wert ist etwa eine Minute lang 1.</li>
+</ol>
+<p>Wer das MQTT-Basistopic geändert hat, ersetzt <code>stellantis</code> durch den eigenen Namen.</p>
 <h2>4. Mehrere Konten / Marken</h2>
 <p>Tab <b>Anmeldung</b> → „1. Konto (Marken-App) festlegen“: in der letzten Zeile Name, App/Marke und Land wählen → <b>+ Weiteres Konto</b>. Das neue Konto ist danach ausgewählt und wird unter „2. Anmelden“ angemeldet; ein anderes Konto wählt man mit „Dieses Konto anmelden“.
 Jedes Konto hat eigene Anmeldung, eigenes Remote-Gerät und eigene gespeicherte Zugangsdaten. Alle Fahrzeuge erscheinen gemeinsam in allen Ansichten;
@@ -232,7 +250,8 @@ Befehle laufen automatisch über das Konto des Fahrzeugs. Fällt ein Konto aus, 
 <ul>
 <li><b>Uconnect</b> (Fiat, Jeep, Alfa Romeo, Maserati, Chrysler, Dodge, Ram): Abfrage alle 5 Minuten. Die Cloud liefert den zuletzt vom Fahrzeug gemeldeten Stand.
 Befehle: ver-/entriegeln, Hupe+Licht, Licht, Klimatisierung, Laden starten, Fahrzeug aufwecken (Daten aktualisieren) – je nachdem, was der Hersteller für das Fahrzeug freigibt.</li>
-<li><b>Leapmotor</b> (z. B. T03, C10, B10): Abfrage alle 2 Minuten. Befehle: ver-/entriegeln, Fahrzeug finden (Hupe), Klimatisierung, Akku-Vorwärmung.
+<li><b>Leapmotor</b> (z. B. T03, C10, B10): Abfrage alle 2 Minuten. Befehle: ver-/entriegeln, Fahrzeug finden (Hupe), Klimatisierung, Akku-Vorwärmung (<code>battery_preheat_on</code>/<code>_off</code>).
+Außer beim T03 auch Ladelimit (15–100 %, <code>set_charge_limit</code>), Startzeit (<code>charge_time</code>) und Ladeplan (<code>charge_schedule_on</code>/<code>_off</code>) – sie werden im Fahrzeug gespeichert.
 Für die Anmeldung braucht Leapmotor das Zertifikat der offiziellen App: das Plugin lädt es – wie Home Assistant – bei der ersten Anmeldung einmal von GitHub
 (<code>markoceri/leapmotor-certs</code>).</li>
 <li>Remote-Befehle brauchen hier <b>keine SMS</b> – nur die gespeicherte PIN. Der Tab „Remote-Befehle“ zeigt den Stand.</li>
@@ -304,6 +323,8 @@ Löschen einzelner Fahrten, <b>Strecke auf der Karte</b> (Fahrt anklicken) und <
 <li>Tabelle mit Zeitraum- und Fahrzeugfilter; <b>Zweck</b> (Privat/Dienstlich/Arbeitsweg) und <b>Notiz</b> direkt eintragen.</li>
 <li><b>Excel herunterladen</b>: .xlsx für den gewählten Zeitraum, mit Summenzeile.</li>
 <li><b>Route auf der Karte</b>: eigener Zeitraum mit Datum und Uhrzeit, Schnellwahl, farbige Strecken, laufende Fahrt live (rot).</li>
+<li><b>Ladungen</b> (unter der Fahrtentabelle): Start, Ende, Ort, Akkustand, kWh, Ø kW, Dauer und Reichweite. Die kWh sind die Energie im Akku ohne Ladeverluste;
+„≈“ heißt: aus Prozent und Akkugröße geschätzt. Ausgaben: <code>last_charge_kwh</code>, <code>last_charge_percent</code>, <code>last_charge_min</code>, <code>last_charge_kw</code>, <code>last_charge_km</code>, <code>last_charge_end_lox</code>.</li>
 </ul>
 </section>
 
@@ -406,6 +427,7 @@ http://&lt;loxberry&gt;/plugins/stellantis/values.php?key=&lt;Lese-Schlüssel&gt
 <h2>11. Einstellungen</h2>
 <table>
 <tr><td>Abfrage &amp; MQTT</td><td>Abfrageintervall, max. Anfragen pro Konto und Tag, MQTT an/aus, Basistopic, Live-Events</td></tr>
+<tr><td>Meldung bei abgelaufener Anmeldung</td><td>LoxBerry-Benachrichtigung an/aus, „Meldung testen“ – siehe Abschnitt 3.2</td></tr>
 <tr><td>Adresse aus GPS</td><td>Geocoding-Server, Mindestbewegung, „Geocoding testen“ (zeigt Rohdaten)</td></tr>
 <tr><td>UDP</td><td>Miniserver, Ports, UDP-Befehle, erlaubte Absender, Texte per HTTP</td></tr>
 <tr><td>Fahrzeuge</td><td>Friendly Name, Ladelimit, Ladezeit, Kartensymbol; Namen statt VIN in Topics</td></tr>

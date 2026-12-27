@@ -30,6 +30,7 @@ switch ($a) {
         $cfg['mqtt_live_updates'] = $p('mqtt_live_updates') === '1';
         $cfg['battery_values_correction'] = $p('battery_values_correction') === '1';
         $cfg['geocode'] = $p('geocode') === '1';
+        $cfg['notify_login'] = $p('notify_login') === '1';
         $gurl = $p('geocode_url', 'https://nominatim.openstreetmap.org/reverse');
         $cfg['geocode_url'] = preg_match('#^https?://#i', $gurl) ? $gurl : 'https://nominatim.openstreetmap.org/reverse';
         $cfg['geocode_min_distance'] = max(5, min(5000, intval($p('geocode_min_distance', 25))));
@@ -208,6 +209,11 @@ switch ($a) {
         $f = array('from' => preg_replace('/[^0-9\-]/', '', $p('from')), 'to' => preg_replace('/[^0-9\-]/', '', $p('to')),
                    'vin' => substr(preg_replace('/[^A-Za-z0-9_\-]/', '', $p('vin')), 0, 40));
         echo json_encode(st_cli_secret('logbook', $f));
+        break;
+    case 'charges':
+        $f = array('from' => preg_replace('/[^0-9\-]/', '', $p('from')), 'to' => preg_replace('/[^0-9\-]/', '', $p('to')),
+                   'vin' => substr(preg_replace('/[^A-Za-z0-9_\-]/', '', $p('vin')), 0, 40));
+        echo json_encode(st_cli_secret('charges', $f));
         break;
     case 'logbook-xlsx':               // GET download
         $f = array('from' => preg_replace('/[^0-9\-]/', '', isset($_GET['from']) ? $_GET['from'] : ''),
@@ -398,7 +404,18 @@ switch ($a) {
         echo json_encode(st_cli('geocode-test', array('vin' => $p('vin'))));
         break;
     case 'command':
-        echo json_encode(st_cli('command', array('vin' => $p('vin'), 'cmd' => $p('cmd'), 'param' => $p('param'))));
+        // straight into the daemon's queue (no Python start), same way as cmd.php for Loxone
+        require_once LBPHTMLDIR . '/queue.inc.php';
+        if (!in_array($p('cmd'), st_commands(), true)) {
+            echo json_encode(array('ok' => false, 'error' => 'Unbekannter Befehl'));
+            break;
+        }
+        $ok = st_queue_command(substr(preg_replace('/[^A-Za-z0-9_\-]/', '', $p('vin')), 0, 40), $p('cmd'),
+                               $p('param') === '' ? null : substr(preg_replace('/[^0-9:.]/', '', $p('param')), 0, 8), 'web');
+        echo json_encode($ok ? array('ok' => true) : array('ok' => false, 'error' => 'Befehl konnte nicht gespeichert werden'));
+        break;
+    case 'notify-test':
+        echo json_encode(st_cli('notify-test'));
         break;
     case 'state':
         echo json_encode(array('ok' => true, 'state' => st_state(), 'daemon' => st_daemon('status')));

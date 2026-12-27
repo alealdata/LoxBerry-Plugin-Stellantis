@@ -198,7 +198,9 @@ function renderStatus() {
 }
 function actionsHtml(v, vin) {
     var st = S.state, r = rights(vin), remote = !!st.remote_enabled;
+    var own = (vehicles().filter(function (x) { return x.vin === vin; })[0] || {}).commands;   // Uconnect / Leapmotor only
     function btn(cmd, label, ic, on) {
+        if (own && own.indexOf(cmd) < 0) return '';
         var no = r && r.known && r.commands && r.commands[cmd] === false;
         return '<button class="act' + (on ? ' on' : '') + (no ? ' noabo' : '') + (pending[cmd] ? ' busy' : '') + '" data-cmd="' + cmd + '"' +
                (no ? ' data-noabo="1" title="Laut Abo nicht freigeschaltet"' : '') + (remote ? '' : ' disabled') + '>' + icon(ic) + label + '</button>';
@@ -209,9 +211,12 @@ function actionsHtml(v, vin) {
         (charging ? btn('charge_stop', 'Laden stoppen', 'stop', true) : btn('charge_start', 'Laden starten', 'plug', false)) +
         (clim ? btn('precond_stop', 'Klima aus', 'climate', true) : btn('precond_start', 'Klima an', 'climate', false)) +
         (lim ? btn('charge_limit_off', 'Teilladung aus', 'limit', true) : btn('charge_limit_on', 'Teilladung an', 'limit', false)) +
-        btn('horn', 'Hupe', 'horn') + btn('lights', 'Licht', 'light') + btn('wakeup', 'Aufwecken', 'wake') + '</div>';
+        btn('horn', 'Hupe', 'horn') + btn('lights', 'Licht', 'light') + btn('wakeup', 'Aufwecken', 'wake') +
+        (own ? (v.charge_schedule == 1 ? btn('charge_schedule_off', 'Ladeplan aus', 'plug', true) : btn('charge_schedule_on', 'Ladeplan ein', 'plug', false)) +
+               (v.battery_preheating == 1 ? btn('battery_preheat_off', 'Vorheizen aus', 'climate', true) : btn('battery_preheat_on', 'Akku vorheizen', 'climate', false)) : '') + '</div>';
     var lv = Math.round((parseInt(v.charge_limit_setting, 10) || 0) / 5) * 5;
-    h += '<div class="slider"><span class="lbl">Ladelimit (Plugin)</span><input type="range" min="0" max="100" step="5" value="' + lv + '" id="limit"><b id="limitv">' + (lv ? lv + ' %' : 'aus') + '</b></div>';
+    if (!own || own.indexOf('set_charge_limit') >= 0)
+        h += '<div class="slider"><span class="lbl">Ladelimit (' + (own ? 'Fahrzeug' : 'Plugin') + ')</span><input type="range" min="' + (own ? 15 : 0) + '" max="100" step="5" value="' + lv + '" id="limit"><b id="limitv">' + (lv ? lv + ' %' : 'aus') + '</b></div>';
     if (!remote) h += '<p class="muted">Fernbefehle sind nicht aktiviert – im Plugin unter <a href="index.php?tab=remote">Remote-Befehle</a> einrichten.</p>';
     return h;
 }
@@ -295,7 +300,8 @@ function sections(veh, v, st) {
         ['Teilladung', v.charging_limit == 1 ? 'aktiv' : v.charging_limit == 0 ? 'aus' : '–'], ['12-V-Batterie', v.service_battery_voltage != null ? num(v.service_battery_voltage, 1) : '–'],
         ['Wartung in', (v.mileage_before_maintenance != null ? num(v.mileage_before_maintenance) + ' km' : '–') + (v.days_before_maintenance != null ? ' / ' + num(v.days_before_maintenance) + ' Tg.' : '')],
         ['SoH Akku', v.battery_health_capacity != null ? num(v.battery_health_capacity) + ' %' : '–'],
-        ['Zündung', v.engine == 1 ? 'an' : v.engine == 0 ? 'aus' : '–'], ['Letzte Fahrt', v.last_trip_km != null ? num(v.last_trip_km, 1) + ' km · ' + num(v.last_trip_min) + ' min' : '–']
+        ['Zündung', v.engine == 1 ? 'an' : v.engine == 0 ? 'aus' : '–'], ['Letzte Fahrt', v.last_trip_km != null ? num(v.last_trip_km, 1) + ' km · ' + num(v.last_trip_min) + ' min' : '–'],
+        ['Letzte Ladung', v.last_charge_min != null ? (v.last_charge_kwh != null ? num(v.last_charge_kwh, 1) + ' kWh · ' : '') + (v.last_charge_percent != null ? '+' + num(v.last_charge_percent) + ' % · ' : '') + num(v.last_charge_min) + ' min' : '–']
     ].map(function (t) { return '<div class="tile"><div class="lbl">' + t[0] + '</div><div class="v">' + t[1] + '</div></div>'; }).join('') + '</div>';
     var hist = (st.history || []).filter(function (e) { return e.vin === CUR; }).slice(0, 8);
     P.hist = hist.length ? '<table><tr><th>Zeit</th><th>Befehl</th><th>Ergebnis</th></tr>' + hist.map(function (e) {
@@ -519,7 +525,7 @@ document.querySelectorAll('.view').forEach(function (e) { e.classList.toggle('on
 var lastPoll = 0;
 function poll(force) {
     var interval = Date.now() < fastUntil ? 3000 : 10000;
-    if (!force && Date.now() - lastPoll < interval - 200) return;
+    if (!force && (document.hidden || Date.now() - lastPoll < interval - 200)) return;
     lastPoll = Date.now();
     api('state').then(function (r) {
         var first = !S; S = r;
@@ -539,6 +545,7 @@ function poll(force) {
 })();
 poll(true);
 setInterval(function () { poll(false); }, 1000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) poll(false); });
 </script>
 </body>
 </html>

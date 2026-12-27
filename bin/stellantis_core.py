@@ -145,6 +145,7 @@ DEFAULT_CONFIG = {
     "loglevel": "INFO",
     "cmd_key": "",
     "map_key": "",
+    "notify_login": True,                 # LoxBerry notification when a login has expired
     "geocode": True,                      # reverse geocoding of the vehicle position
     "geocode_url": "https://nominatim.openstreetmap.org/reverse",
     "geocode_min_distance": 25,           # metres the car must move before a new lookup
@@ -239,7 +240,8 @@ def setup_logging(level="INFO", to_file=True):
     for h in handlers:
         root.addHandler(h)
     root.setLevel(getattr(logging, str(level).upper(), logging.INFO))
-    logging.getLogger("urllib3").setLevel(logging.WARNING)
+    # "Retrying ..." of urllib3 only with loglevel DEBUG; a request that finally fails is logged by us
+    logging.getLogger("urllib3").setLevel(logging.WARNING if str(level).upper() == "DEBUG" else logging.ERROR)
 
 
 def read_json(path, default=None):
@@ -592,6 +594,7 @@ class StellantisClient:
         self.app = brands.app_config(self.account["brand"], self.account["country"])
         self.otp_file = otp_file(self.acc_id)
         self._session = None
+        self._denied = None              # [token, time of the first 401, number of 401 answers]
 
     @property
     def session(self):
@@ -666,6 +669,7 @@ class StellantisClient:
             "access_token": data["access_token"],
             "refresh_token": data.get("refresh_token") or tok.get("oauth", {}).get("refresh_token"),
             "expires_at": now_ts() + int(data.get("expires_in", 3600)),
+            "lifetime": int(data.get("expires_in", 3600)),
         }
 
     def exchange_code(self, code_or_url):
@@ -707,15 +711,7 @@ class StellantisClient:
 
     def access_token(self, force_refresh=False):
         with token_lock(self.acc_id):
-            tok = load_tokens(self.acc_id)
-            oauth = tok.get("oauth")
-            if not oauth or not oauth.get("refresh_token"):
-                raise AuthError("Nicht angemeldet")
-            if oauth.get("expired"):
-                raise AuthError(AUTH_EXPIRED_TEXT)
-            if force_refresh or oauth.get("expires_at", 0) - 300 < now_ts():
-                self._refresh_oauth(tok)
-            return tok["oauth"]["access_token"]
+            return self.access_token_unlocked(load_tokens(self.acc_id), force_refresh)
 
     # ---- REST -------------------------------------------------------------
     def _headers(self, token, extra=None):
@@ -723,6 +719,18 @@ class StellantisClient:
         if extra:
             h.update(extra)
         return h
+
+    DENIED_COUNT, DENIED_SECONDS = 3, 600
+
+    def _really_denied(self, token):
+        """During server problems Stellantis answers 401 although the token is still valid. A refresh
+        in that moment is unnecessary and dangerous: if its answer gets lost (HTTP 502), the refresh
+        token is used up and the login is gone. So only refresh when the 401 persists."""
+        now = time.time()
+        if not self._denied or self._denied[0] != token:
+            self._denied = [token, now, 0]
+        self._denied[2] += 1
+        return self._denied[2] >= self.DENIED_COUNT and now - self._denied[1] >= self.DENIED_SECONDS
 
     def api(self, method, url, params=None, json_body=None, extra_headers=None, _retry=True):
         token = self.access_token()
@@ -734,8 +742,13 @@ class StellantisClient:
                                  headers=self._headers(token, extra_headers), timeout=30)
         RATE.after(self.acc_id, r)                   # counts the request, raises RateLimited on 429
         if r.status_code == 401 and _retry:
+            if not self._really_denied(token):
+                raise StellantisError("Stellantis lehnt die Abfrage gerade ab (HTTP 401), der Zugang ist aber noch "
+                                      "gültig – neuer Versuch folgt")
             self.access_token(force_refresh=True)
             return self.api(method, url, params, json_body, extra_headers, _retry=False)
+        if r.status_code < 400:
+            self._denied = None
         try:
             data = r.json() if r.content else {}
         except ValueError:
@@ -897,7 +910,7 @@ class StellantisClient:
                 LOG.info("MQTT-Token: neuer OTP-Code (password grant)")
                 body = {"grant_type": "password", "password": self._otp_code(tok)}
             else:
-                LOG.info("MQTT-Token wird erneuert (refresh grant)")
+                LOG.debug("MQTT-Token wird erneuert (refresh grant)")   # routine, every 12 min
                 body = {"grant_type": "refresh_token", "refresh_token": m["refresh_token"]}
             r = self.session.post(MQTT_TOKEN_URL, params=url_params, json=body,
                                   headers=self._otp_headers(token), timeout=30)
@@ -927,15 +940,31 @@ class StellantisClient:
             save_tokens(tok, self.acc_id)
             return m["access_token"]
 
-    def access_token_unlocked(self, tok):
-        """Same as access_token() but for callers already holding the lock."""
+    def access_token_unlocked(self, tok, force_refresh=False):
+        """Same as access_token() but for callers already holding the lock.
+        The token is refreshed up to 30 min ahead. If that fails because of a server problem, the old
+        token stays in use as long as it is valid (next try after 10 min)."""
         oauth = tok.get("oauth")
         if not oauth or not oauth.get("refresh_token"):
             raise AuthError("Nicht angemeldet")
         if oauth.get("expired"):
             raise AuthError(AUTH_EXPIRED_TEXT)
-        if oauth.get("expires_at", 0) - 300 < now_ts():
+        left = oauth.get("expires_at", 0) - now_ts()
+        if not force_refresh:
+            if left >= max(300, min(1800, oauth.get("lifetime", 0) // 4)):
+                return oauth["access_token"]
+            if left > 60 and now_ts() < oauth.get("retry_at", 0):
+                return oauth["access_token"]
+        try:
             self._refresh_oauth(tok)
+        except AuthError:
+            raise
+        except Exception as e:  # noqa: BLE001
+            if force_refresh or left <= 60:
+                raise
+            LOG.warning("Token-Erneuerung verschoben, der alte Zugang gilt noch %d min (%s)", left // 60, str(e)[:120])
+            oauth["retry_at"] = now_ts() + 600
+            save_tokens(tok, self.acc_id)
         return tok["oauth"]["access_token"]
 
 
@@ -1231,9 +1260,11 @@ def map_status(st, country="", maintenance=None, battery_correction=False, previ
     autonomy = _dig(el, "autonomy")
     v["autonomy"] = autonomy
     level = _dig(el, "level")
+    charging_state = charging.get("status")
     if level is not None:
         level = int(level)
-        if level > 90 and autonomy == 0:
+        # wrong values of some cars - but right after a charge 100 % with 0 km range is a real level (HA PR 755)
+        if level > 90 and autonomy == 0 and charging_state != "Finished":
             level = 0
     v["battery"] = level
     v["battery_health_capacity"] = _dig(elx, "battery", "health", "capacity")
@@ -1290,6 +1321,13 @@ def map_status(st, country="", maintenance=None, battery_correction=False, previ
     # --- preconditioning
     pre = _dig(st, "preconditioning", "airConditioning") or _dig(st, "preconditionning", "airConditioning") or {}
     v["preconditioning"] = _b(pre.get("status") == "Enabled") if pre.get("status") else None
+
+    # --- Leapmotor: charging plan held by the car, battery preheating (only if reported)
+    plan = st.get("chargingPlan") or {}
+    if plan.get("isEnable") is not None:
+        v["charge_schedule"] = _b(str(plan["isEnable"]) in ("1", "1.0", "True"))
+    if _dig(st, "batteryPreheating", "status"):
+        v["battery_preheating"] = _b(_dig(st, "batteryPreheating", "status") == "Enabled")
 
     # --- position
     coords = _dig(st, "lastPosition", "geometry", "coordinates") or []
@@ -1493,7 +1531,7 @@ class Geocoder:
         if not result["address_street"]:
             LOG.info("Geocoding %s: keine Straße an dieser Position gefunden", vin)
         elif not result["address_housenumber"]:
-            LOG.info("Geocoding %s: keine Hausnummer an dieser Position gefunden", vin)
+            LOG.debug("Geocoding %s: keine Hausnummer an dieser Position gefunden", vin)
         LOG.info("Adresse %s: %s", vin, result["address"])
         self.cache[vin] = {"lat": lat, "lon": lon, "ts": now_ts(), "v": GEOCODE_VERSION, "result": result}
         try:
@@ -1859,11 +1897,15 @@ def save_rights(data):
         LOG.warning("rights.json: %s", e)
 
 
+CLOUD_COMMANDS = ("charge_schedule_on", "charge_schedule_off", "battery_preheat_on", "battery_preheat_off")   # Leapmotor only
+ALL_COMMANDS = tuple(COMMANDS) + CLOUD_COMMANDS
 COMMAND_LABELS = {
     "wakeup": "Fahrzeug aufwecken", "lock": "Verriegeln", "unlock": "Entriegeln", "horn": "Hupe",
     "lights": "Licht", "charge_start": "Laden starten", "charge_stop": "Laden stoppen",
     "charge_time": "Ladezeit setzen", "charge_limit_on": "Ladelimit an", "charge_limit_off": "Ladelimit aus",
     "precond_start": "Klimatisierung an", "precond_stop": "Klimatisierung aus",
+    "charge_schedule_on": "Ladeplan ein", "charge_schedule_off": "Ladeplan aus",
+    "battery_preheat_on": "Akku vorheizen an", "battery_preheat_off": "Akku vorheizen aus",
 }
 
 FAILURE_REASONS = {
@@ -1929,7 +1971,7 @@ def failure_reason(service, resp):
 
 
 def queue_command(vin, cmd, param=None, source="cli"):
-    if cmd not in COMMANDS:
+    if cmd not in ALL_COMMANDS:
         raise StellantisError("Unbekannter Befehl: %s" % cmd)
     ensure_dirs()
     name = "%d_%s.json" % (time.time() * 1000, uuid.uuid4().hex[:6])

@@ -68,6 +68,14 @@ NUMERIC_VALUES = [
     ("last_trip_km", "Letzte Fahrt km", False),
     ("last_trip_min", "Letzte Fahrt Minuten", False),
     ("last_trip_end_lox", "Letzte Fahrt Ende (Loxone-Zeit)", False),
+    ("last_charge_kwh", "Letzte Ladung kWh", False),
+    ("last_charge_percent", "Letzte Ladung %", False),
+    ("last_charge_min", "Letzte Ladung Minuten", False),
+    ("last_charge_kw", "Letzte Ladung Ø kW", False),
+    ("last_charge_km", "Letzte Ladung km", False),
+    ("last_charge_end_lox", "Letzte Ladung Ende (Loxone-Zeit)", False),
+    ("charge_schedule", "Ladeplan im Fahrzeug ein", True),
+    ("battery_preheating", "Akku wird vorgeheizt", True),
     ("mileage_before_maintenance", "km bis Wartung", False),
     ("days_before_maintenance", "Tage bis Wartung", False),
     ("updated_lox", "Letzte Aktualisierung (Loxone-Zeit)", False),
@@ -95,6 +103,8 @@ TEXT_VALUES = [
     ("command_status", "Ergebnis letzter Befehl"),
 ]
 
+LEAPMOTOR_KEYS = ("charge_schedule", "battery_preheating")      # only offered with a Leapmotor account
+
 NUMERIC_KEYS = {k for k, _t, _d in NUMERIC_VALUES}
 
 
@@ -120,6 +130,14 @@ TEMPLATE_COMMANDS = [
     ("Licht", "lights", None, False, "Taster: Licht blinken"),
     ("Ladelimit Plugin %", "set_charge_limit", None, True, "Analogwert 0-100 (0 = aus)"),
 ]
+LEAPMOTOR_TEMPLATE_COMMANDS = [
+    ("Ladeplan", "charge_schedule_on", "charge_schedule_off", False, "Schalter: Leapmotor-Ladeplan ein / aus"),
+    ("Akku vorheizen", "battery_preheat_on", "battery_preheat_off", False, "Schalter: Leapmotor-Akku vorheizen"),
+]
+
+
+def _has_leapmotor(cfg):
+    return any(a.get("brand") == "Leapmotor" for a in core.accounts(cfg))
 
 
 def _a(value):
@@ -135,6 +153,7 @@ def udp_line(topic, vin, key, value):
     return "%s/%s/%s=%s" % (topic, vin, key, value)
 
 
+LOGIN_TITLE = "Stellantis Anmeldung abgelaufen"
 YESNO_UNIT = "<v>"   # display format of the yes/no (0/1) UDP inputs in Loxone Config
 
 
@@ -183,7 +202,8 @@ def build(kind, cfg, vins, lbhost="loxberry", lbip="", folder="stellantis", all_
     multi = len(vins) > 1
     suffix = core.slugify(names[vins[0]]) or vins[0] if len(vins) == 1 else "alle"
 
-    numeric = NUMERIC_VALUES + place_values(cfg)            # + one pair per saved place
+    leap = _has_leapmotor(cfg)
+    numeric = [x for x in NUMERIC_VALUES if leap or x[0] not in LEAPMOTOR_KEYS] + place_values(cfg)   # + one pair per place
 
     def T(v, label):
         return _title(v, label, multi, names)
@@ -192,18 +212,20 @@ def build(kind, cfg, vins, lbhost="loxberry", lbip="", folder="stellantis", all_
         """Virtual output commands for all vehicles; fmt(vin, command, analog) -> command text."""
         cmds = []
         for v in vins:
-            for title, on, off, analog, comment in TEMPLATE_COMMANDS:
+            for title, on, off, analog, comment in TEMPLATE_COMMANDS + (LEAPMOTOR_TEMPLATE_COMMANDS if leap else []):
                 cmds.append((T(v, title), fmt(v, on, analog), fmt(v, off, False) if off else "", analog, comment))
         return cmds
 
     if kind == "udp":
         checks = [(T(v, t), udp_line(topic, ids[v], k, "\\v"), d) for v in vins for k, t, d in numeric]
+        checks.append((LOGIN_TITLE, udp_line(topic, "daemon", "login_expired", "\\v"), True))
         return ("VIU_Stellantis_UDP_%s.xml" % suffix, "application/xml",
                 _udp_input("Stellantis UDP", cfg.get("udp_port", 7050), checks))
 
     if kind == "mqtt-udp":
         checks = [(T(v, t), "MQTT:\\i%s/%s/%s=\\i\\v" % (topic, ids[v], k), d)
                   for v in vins for k, t, d in numeric]
+        checks.append((LOGIN_TITLE, "MQTT:\\i%s/daemon/login_expired=\\i\\v" % topic, True))
         return ("VIU_Stellantis_MQTT_%s.xml" % suffix, "application/xml",
                 _udp_input("Stellantis MQTT", cfg.get("mqtt_udp_port", 11883), checks))
 
@@ -221,6 +243,7 @@ def build(kind, cfg, vins, lbhost="loxberry", lbip="", folder="stellantis", all_
             out.append("")
         out.append("# Daemon (ohne VIN)")
         out += ["%s_daemon_online\tDaemon läuft" % topic, "%s_daemon_remote_connected\tRemote verbunden" % topic,
+                "%s_daemon_login_expired\t%s (0/1)" % (topic, LOGIN_TITLE),
                 "%s_daemon_error\tFehlertext (Texteingang)" % topic,
                 "%s_daemon_remote_status\tRemote-Status (Texteingang)" % topic]
         return ("Stellantis_MQTT_Virtuelle_Eingaenge_%s.txt" % suffix, "text/plain; charset=utf-8",

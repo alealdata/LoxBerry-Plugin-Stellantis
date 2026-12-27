@@ -806,6 +806,9 @@ _L_CERT_SYNC = _L_PREFIX + "/vehicle/v1/cert/sync"
 _L_PIN_VERIFY = _L_PREFIX + "/vehicle/v1/operPwd/verify"
 _L_REMOTE = _L_PREFIX + "/vehicle/v1/app/remote/ctl"
 _L_REMOTE_RESULT = _L_PREFIX + "/vehicle/v1/app/remote/ctl/result/query"
+_L_PLAN = _L_PREFIX + "/vehicle/v1/app/remote/ctl/getAppointment"
+_L_PLAN_CMD = "190"
+_L_PLAN_CONFIRM = 300      # seconds a sent plan change is shown before the car reports it
 _L_APP_VERSION, _L_SOURCE, _L_CHANNEL, _L_LANGUAGE, _L_DEVICE_TYPE = "1.12.3", "leapmotor", "1", "en-GB", "1"
 _L_P12_ENC_ALG, _L_POLICY_ID = "1", "20260204"
 # The login only answers a client presenting the mobile app's TLS certificate. Like HA it is not
@@ -1180,8 +1183,13 @@ def leap_normalize(status):
     if dump is not None and dump > 0:
         el["extension"]["electric"]["battery"] = {"load": {"residual": dump}}
     plan = (status.get("config") or {}).get("3") if isinstance(status.get("config"), dict) else None
-    if isinstance(plan, dict):
-        begin = plan.get("beginTime", plan.get("starttime"))
+    plan = leap_plan(plan)
+    if plan.get("percent") is None and status.get("chargesocSetting") is not None:
+        plan = dict(leap_plan({}), percent=status["chargesocSetting"])
+    if _li(plan.get("percent")) is not None:
+        res["chargingPlan"] = plan
+    if plan:
+        begin = plan.get("beginTime")
         try:
             hh, mm = (int(x) for x in str(begin).split(":")[:2])
             if 0 <= hh <= 23 and 0 <= mm <= 59:
@@ -1218,6 +1226,50 @@ def leap_normalize(status):
     return res
 
 
+def leap_plan(plan):
+    """Charging plan with one set of names (status and plan endpoint differ), like HA charging_plan()."""
+    if not isinstance(plan, dict):
+        return {}
+    return {"isEnable": plan.get("isEnable", plan.get("chargeEnable")),
+            "percent": plan.get("percent", plan.get("chargesoc")), "circulation": plan.get("circulation"),
+            "cycles": plan.get("cycles"), "endTime": plan.get("endTime", plan.get("endtime")),
+            "recharge": plan.get("recharge"), "beginTime": plan.get("beginTime", plan.get("starttime"))}
+
+
+def leap_plan_complete(plan):
+    return bool(_li(plan.get("isEnable")) in (0, 1) and plan.get("beginTime") and plan.get("endTime")
+                and plan.get("cycles") and _li(plan.get("percent")) is not None)
+
+
+def leap_plan_content(plan):
+    """The command content; the car only takes the whole plan."""
+    return json.dumps({"chargeEnable": 1 if _li(plan["isEnable"]) else 0, "chargesoc": _li(plan["percent"]),
+                       "circulation": _li(plan.get("circulation")) or 0, "cycles": str(plan["cycles"]),
+                       "endtime": str(plan["endTime"]), "recharge": _li(plan.get("recharge")) or 0,
+                       "starttime": str(plan["beginTime"])}, separators=(",", ":"))
+
+
+def leap_plan_changes(cmd, param, plan):
+    """Plugin command -> changed plan fields; None = not a plan command."""
+    if cmd in ("charge_schedule_on", "charge_schedule_off"):
+        return {"isEnable": 1 if cmd.endswith("_on") else 0}
+    if cmd == "set_charge_limit":
+        limit = _li(param)
+        if limit is None or not 15 <= limit <= 100:
+            raise CloudError("Ladelimit bei Leapmotor: 15 bis 100 %")
+        return {"percent": limit}
+    if cmd == "charge_time":
+        try:
+            hh, mm = (int(x) for x in str(param).split(":")[:2])
+        except (TypeError, ValueError):
+            hh = mm = -1
+        if not (0 <= hh <= 23 and 0 <= mm <= 59):
+            raise CloudError("Ladezeit als HH:MM angeben")
+        sec = ":00" if str(plan.get("beginTime") or "").count(":") == 2 else ""
+        return {"beginTime": "%02d:%02d%s" % (hh, mm, sec), "isEnable": 1}    # a start time needs the plan on
+    return None
+
+
 class LeapmotorClient(object):
     """Synchronous Leapmotor client for one plugin account."""
 
@@ -1234,6 +1286,8 @@ class LeapmotorClient(object):
         self._acc_session = None
         self._status_paths = {}
         self._vehicles = {}
+        self._plans = {}          # vin -> last reported charging plan
+        self._plan_sent = {}      # vin -> {"changes", "ts"} until the car reports them
         self._clear()
 
     def _clear(self):
@@ -1378,7 +1432,10 @@ class LeapmotorClient(object):
                 out.append({"vin": vin, "id": vin, "brand": "Leapmotor", "motorization": "Electric",
                             "model": str(it.get("carType") or "").upper(), "cloud": "leapmotor",
                             "label": it.get("nickName") or it.get("carName"),
-                            "commands": ["lock", "unlock", "horn", "precond_start", "precond_stop"]})
+                            "commands": ["lock", "unlock", "horn", "precond_start", "precond_stop",
+                                         "battery_preheat_on", "battery_preheat_off"] +
+                                        ([] if str(it.get("carType") or "").upper() == "T03" else   # no effect there
+                                         ["charge_time", "charge_schedule_on", "charge_schedule_off", "set_charge_limit"])})
         return out
 
     def _raw_status(self, vin):
@@ -1405,7 +1462,40 @@ class LeapmotorClient(object):
     def status(self, vin):
         if vin not in self._vehicles:
             self.vehicles()
-        return leap_normalize(self._raw_status(vin))
+        st = leap_normalize(self._raw_status(vin))
+        plan = st.get("chargingPlan") or {}
+        self._plans[vin] = plan
+        sent = self._plan_sent.get(vin)
+        if sent:                        # show a change just sent until the car reports it
+            if (time.time() - sent["ts"] > _L_PLAN_CONFIRM
+                    or all(str(plan.get(k)) == str(x) for k, x in sent["changes"].items())):
+                self._plan_sent.pop(vin, None)
+            elif st:
+                st["chargingPlan"] = dict(plan, **sent["changes"])
+        return st
+
+    def _plan_command(self, vin, cmd, param):
+        """(command id, content), changed fields for a charging plan command; None for other commands."""
+        if cmd not in ("charge_time", "set_charge_limit", "charge_schedule_on", "charge_schedule_off"):
+            return None
+        if (self._vehicles.get(vin) or {}).get("car_type", "").upper() == "T03":
+            raise CloudError("Ladelimit und Ladeplan gehen beim T03 nicht")
+        plan = dict(self._plans.get(vin) or {}, **(self._plan_sent.get(vin) or {}).get("changes", {}))
+        changes = leap_plan_changes(cmd, param, plan)
+        if not leap_plan_complete(plan):
+            data = self._session_request("Ladeplan", _L_PLAN, {"vin": vin, "cmdId": _L_PLAN_CMD}).get("data")
+            if isinstance(data, str):
+                try:
+                    data = json.loads(data)
+                except ValueError:
+                    data = None
+            stored = leap_plan(data)
+            plan = {k: plan.get(k) if plan.get(k) not in (None, "") else x for k, x in stored.items()}
+            changes = leap_plan_changes(cmd, param, plan)
+        if not leap_plan_complete(plan):
+            raise CloudError("Das Fahrzeug meldet keinen vollständigen Ladeplan – Ladeplan einmal in der "
+                             "Leapmotor-App einstellen, dann erneut versuchen")
+        return (_L_PLAN_CMD, leap_plan_content(dict(plan, **changes))), changes
 
     def refresh_rights(self, vins, rights=None, force=False):
         return rights or {}
@@ -1414,14 +1504,18 @@ class LeapmotorClient(object):
         spec = LEAP_COMMAND_MAP.get(cmd)
         if cmd == "precond_stop" and (self._vehicles.get(vin) or {}).get("car_type", "").upper() == "T03":
             spec = _L_PRECOND_STOP_T03
-        if not spec:
-            return False, "wird bei Leapmotor nicht unterstützt"
         pin = load_credentials(self.acc_id).get("pin")
         if not pin:
             raise PinError("Remote-Befehle brauchen die PIN der App (Tab Anmeldung)")
         if vin not in self._vehicles:
             self.vehicles()
         self.ensure_login()
+        changes = None
+        planned = self._plan_command(vin, cmd, param)
+        if planned:
+            spec, changes = planned
+        if not spec:
+            return False, "wird bei Leapmotor nicht unterstützt"
         op = None
         for attempt in (0, 1):
             try:
@@ -1446,6 +1540,9 @@ class LeapmotorClient(object):
                                                    "operatePassword": op})
         ctl = res.get("data") or {}
         rid = ctl.get("remoteCtlId")
+        if changes:
+            old = (self._plan_sent.get(vin) or {}).get("changes", {})
+            self._plan_sent[vin] = {"changes": dict(old, **changes), "ts": time.time()}
         if not rid:
             return True, "angenommen"
         timeout = max(int(ctl.get("queryRemoteCtlResultTimeout") or 30000), 1000) / 1000.0
@@ -1456,6 +1553,8 @@ class LeapmotorClient(object):
             if r.get("data") == 1:
                 return True, "ausgeführt"
             if time.time() + interval >= deadline:
+                if changes:
+                    self._plan_sent.pop(vin, None)      # show the car's own plan again
                 return False, "keine Bestätigung vom Fahrzeug (Timeout)"
             time.sleep(interval)
 

@@ -161,6 +161,13 @@ nicht überschritten wird, und pausiert bei einer 429-Antwort so lange, wie Stel
 Beim <b>MQTT Gateway V2</b> (LoxBerry 4) nach einer Änderung das Abonnement <code>&lt;topic&gt;/#</code> in LoxBerry unter MQTT Gateway → Abonnements anpassen – siehe Tab Loxone.</p>
 <label><input type="checkbox" name="mqtt_live_updates" value="1" data-role="none" <?=!empty($cfg['mqtt_live_updates']) ? 'checked' : ''?>> Live-Events über Stellantis-MQTT (nur mit Remote-Befehlen)</label><br>
 <label><input type="checkbox" name="battery_values_correction" value="1" data-role="none" <?=!empty($cfg['battery_values_correction']) ? 'checked' : ''?>> kWh-Korrektur der Batteriewerte (×1,343)</label><br>
+<h3>Meldung bei abgelaufener Anmeldung</h3>
+<label><input type="checkbox" name="notify_login" value="1" data-role="none" <?=($cfg['notify_login'] ?? true) ? 'checked' : ''?>> LoxBerry-Benachrichtigung senden, wenn die Anmeldung abgelaufen ist</label>
+<p class="st-muted">Die Meldung erscheint in der LoxBerry-Oberfläche und kommt auch per E-Mail, wenn in LoxBerry der Mailserver eingerichtet ist.
+Für eine <b>Push-Nachricht aufs Handy</b> sendet das Plugin zusätzlich <code><?=h($topic)?>/daemon/login_expired</code> (1 = abgelaufen)
+per MQTT und UDP an Loxone – Anleitung in der <a href="doku.html#login-meldung" data-ajax="false" target="_blank">Dokumentation</a>.</p>
+<button class="st-btn" type="button" onclick="notifyTest()">Meldung testen</button>
+<span class="st-muted">schickt eine Test-Benachrichtigung und setzt <code>login_expired</code> für etwa 1 Minute auf 1</span>
 <h3>Adresse aus GPS-Position</h3>
 <label><input type="checkbox" name="geocode" value="1" data-role="none" <?=($cfg['geocode'] ?? true) ? 'checked' : ''?>> Breiten-/Längengrad in Straße, Hausnummer, PLZ und Ort umrechnen</label>
 <label>Geocoding-Server (Nominatim-kompatibel)</label>
@@ -504,10 +511,13 @@ $(function () {
 function saveSettings() {
     var d = {};
     $('#fset').serializeArray().forEach(function (f) { d[f.name] = f.value; });
-    var names = ['mqtt_live_updates', 'battery_values_correction', 'geocode', 'udp_enabled', 'udp_cmd_enabled', 'mqtt_enabled', 'text_http_enabled'];
+    var names = ['mqtt_live_updates', 'battery_values_correction', 'geocode', 'notify_login', 'udp_enabled', 'udp_cmd_enabled', 'mqtt_enabled', 'text_http_enabled'];
     if ($('[name=use_vehicle_names]').length) names.push('use_vehicle_names');
     names.forEach(function (k) { if (!d[k]) d[k] = '0'; });
     api('save', d, function (r) { res(r, 'Gespeichert – der Daemon übernimmt die Änderungen automatisch.'); });
+}
+function notifyTest() {
+    api('notify-test', {}, function (r) { res(r, 'Test gesendet: Benachrichtigung im LoxBerry, login_expired ist etwa 1 Minute lang 1.'); });
 }
 function geoTest() {
     $('#geoout').show().text('Frage OpenStreetMap ab …');
@@ -1173,7 +1183,7 @@ $doc = st_value_labels(isset($state['place_outputs']) ? $state['place_outputs'] 
 foreach ($doc as $k => $d) echo '<tr><td><code>' . h($k) . '</code></td><td>' . h($d) . '</td></tr>';
 ?>
 </table>
-<p class="st-muted">Zusätzlich: <code><?=h($topic)?>/daemon/online</code>, <code>…/daemon/error</code>, <code>…/daemon/remote_connected</code>.</p>
+<p class="st-muted">Zusätzlich: <code><?=h($topic)?>/daemon/online</code>, <code>…/daemon/error</code>, <code>…/daemon/login_expired</code> (1 = Anmeldung abgelaufen), <code>…/daemon/remote_connected</code>.</p>
 </div>
 <div class="st-card">
 <h3>Loxone-Vorlagen (Templates)</h3>
@@ -1298,6 +1308,13 @@ von <input type="datetime-local" id="rt_from" data-role="none"> bis <input type=
 <tr><th>Start</th><th>Ende</th><th>Fahrzeug</th><th>Von</th><th>Nach</th><th>km</th><th>min</th><th>Zweck</th><th>Notiz</th><th></th></tr>
 </table>
 </div>
+<div class="st-card">
+<h3>Ladungen</h3>
+<p class="st-muted">Gleicher Zeitraum und gleiches Fahrzeug wie oben. Ladungen werden automatisch erkannt. Angezeigt wird die Energie,
+die im Akku ankommt – ohne Ladeverluste, der Zähler der Wallbox zeigt also etwas mehr. „≈“ = aus Prozent und Akkugröße geschätzt.</p>
+<p id="ch_sum"></p>
+<div style="overflow-x:auto"><table class="st-t" id="chtable"></table></div>
+</div>
 <script>
 var LBP = {}, lbmap, lbLayer = L.layerGroup();
 function pad(n) { return (n < 10 ? '0' : '') + n; }
@@ -1309,6 +1326,21 @@ function lbRange(w) {
     else { f = new Date(n.getFullYear(), 0, 1); t = n; }
     $('#lb_from').val(isoDay(f)); $('#lb_to').val(isoDay(t)); lbLoad();
 }
+function chNum(x, d) { return x === null || x === undefined ? '–' : Number(x).toLocaleString('de-DE', {maximumFractionDigits: d || 0}); }
+function chLoad() {
+    api('charges', lbFilter(), function (r) {
+        var l = (r.charges || []).slice().reverse(), e = function (t) { return $('<i>').text(t || '').html(); };
+        if (!r.ok) { $('#ch_sum').text(r.error || 'Fehler'); $('#chtable').empty(); return; }
+        $('#ch_sum').html(l.length ? '<b>' + l.length + ' Ladung(en), ' + chNum(r.total_kwh, 1) + ' kWh</b>' : 'Noch keine Ladung in diesem Zeitraum.');
+        $('#chtable').html(!l.length ? '' : '<tr><th>Start</th><th>Ende</th><th>Fahrzeug</th><th>Ort</th><th>Akku</th><th>kWh</th><th>Ø kW</th><th>min</th><th>+ km</th></tr>' +
+            l.map(function (c) {
+                return '<tr><td>' + fmtCh(c.start_ts) + '</td><td>' + fmtCh(c.end_ts) + '</td><td>' + e(c.vehicle) + '</td><td>' + e(c.place || c.address) +
+                    '</td><td>' + chNum(c.start_percent) + ' → ' + chNum(c.end_percent) + ' %</td><td>' + (c.estimated ? '≈ ' : '') + chNum(c.kwh, 1) +
+                    '</td><td>' + chNum(c.avg_kw, 1) + '</td><td>' + chNum(c.duration_min) + '</td><td>' + chNum(c.km) + '</td></tr>';
+            }).join(''));
+    });
+}
+function fmtCh(t) { return new Date(t * 1000).toLocaleString('de-DE', {day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit'}); }
 function lbFilter() { return {from: $('#lb_from').val(), to: $('#lb_to').val(), vin: $('#lb_vin').val()}; }
 function lbXlsxLink() {
     var f = lbFilter();
@@ -1318,6 +1350,7 @@ function esc2(s) { return $('<i>').text(s == null ? '' : s).html(); }
 function fmtDT(ts) { var d = new Date(ts * 1000); return pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function lbLoad() {
     lbXlsxLink();
+    chLoad();
     api('logbook', lbFilter(), function (r) {
         if (!r.ok) return res(r);
         LBP = r.purposes || {};
@@ -1409,7 +1442,7 @@ function rtZoom(i) {
 }
 $('#rt_live').on('change', function () {
     if (rtTimer) { clearInterval(rtTimer); rtTimer = null; }
-    if (this.checked) { rtLoad(true); rtTimer = setInterval(function () { rtLoad(true); }, 30000); }
+    if (this.checked) { rtLoad(true); rtTimer = setInterval(function () { if (!document.hidden) rtLoad(true); }, 30000); }
 });
 function lbDel(id) {
     if (!confirm('Diese Fahrt aus dem Fahrtenbuch löschen?')) return;
@@ -1685,7 +1718,9 @@ var labels = {battery:'Akku %',autonomy:'Reichweite km',charging_status:'Ladesta
   charging_remaining_min:'Restladezeit min',charge_limit_setting:'Ladelimit %',fuel:'Tank %',mileage:'km-Stand',temperature:'Außen °C',
   doors_locked:'Verriegelt',preconditioning:'Klima',engine:'Zündung',moving:'Fährt',place:'Ort',distance_home_km:'km nach Hause',address_postcode:'PLZ',address_city:'Ort',address_street:'Straße',address_housenumber:'Hausnummer',latitude:'Breite',longitude:'Länge',
   battery_capacity:'Kapazität kWh',battery_health_capacity:'SoH %',service_battery_voltage:'12V',days_before_maintenance:'Tage bis Wartung',
-  mileage_before_maintenance:'km bis Wartung'};
+  mileage_before_maintenance:'km bis Wartung',last_charge_kwh:'Letzte Ladung kWh',last_charge_percent:'Letzte Ladung %',last_charge_min:'Letzte Ladung min',
+  charge_schedule:'Ladeplan',battery_preheating:'Akku-Vorheizung'};
+var CLOUD_ONLY = ['charge_schedule_on', 'charge_schedule_off', 'battery_preheat_on', 'battery_preheat_off'];
 function fmtTs(t) { return t ? new Date(t * 1000).toLocaleString() : '-'; }
 var HIST_SHORT = 4, histOpen = false, lastR = null;   // command list: newest 4, expandable
 try { histOpen = localStorage.getItem('st_hist_open') === '1'; } catch (e) {}
@@ -1721,11 +1756,14 @@ function render(r) {
             h += '<p>';
             Object.keys(cmdlabels).forEach(function (c) {
                 if (c == 'charge_time') return;
+                // Uconnect / Leapmotor list their commands; the other brands never have the Leapmotor ones
+                if (v.commands ? v.commands.indexOf(c) < 0 : CLOUD_ONLY.indexOf(c) >= 0) return;
                 var no = rt && rt.known && rt.commands && rt.commands[c] === false;
                 h += '<span class="st-btn' + (no ? ' st-noabo' : '') + '"' + (no ? ' title="Laut Abo nicht freigeschaltet – das Fahrzeug lehnt den Befehl vermutlich ab"' : '') +
                      ' onclick="cmd(\'' + v.vin + '\',\'' + c + '\',' + (no ? 'true' : 'false') + ')">' + cmdlabels[c] + '</span>';
                 if (c == 'charge_limit_off') h += limitSlider(v.vin, vals.charge_limit_setting);
             });
+            if (v.commands && v.commands.indexOf('set_charge_limit') >= 0) h += limitSlider(v.vin, vals.charge_limit_setting, 15);
             h += '</p>';
         }
         h += '</div>';
@@ -1759,13 +1797,13 @@ function cmd(vin, c, noAbo) {
 // Plugin charge limit slider (5 % steps, 0 = aus) - sends set_charge_limit when released
 var sliding = 0, pendingLimit = {};   // sliding = time of last move; pauses the 10 s refresh while dragging
 function limitText(p) { p = parseInt(p, 10) || 0; return p ? p + ' %' : 'aus'; }
-function limitSlider(vin, cur) {
+function limitSlider(vin, cur, min) {     // min: Leapmotor keeps the limit in the car (15-100 %)
     var p = pendingLimit[vin];
     if (p && (Date.now() - p.t > 120000 || parseInt(cur, 10) == p.v)) { delete pendingLimit[vin]; p = null; }
     var val = p ? p.v : Math.round((parseInt(cur, 10) || 0) / 5) * 5;
-    return '<span class="st-limit" title="Plugin-Ladelimit: stoppt das Laden bei diesem Akkustand (0 = aus)">' +
+    return '<span class="st-limit" title="' + (min ? 'Ladelimit im Fahrzeug' : 'Plugin-Ladelimit: stoppt das Laden bei diesem Akkustand (0 = aus)') + '">' +
            '<span class="st-muted">Ladelimit</span> ' +
-           '<input type="range" min="0" max="100" step="5" data-role="none" value="' + val + '" ' +
+           '<input type="range" min="' + (min || 0) + '" max="100" step="5" data-role="none" value="' + val + '" ' +
            'oninput="sliding=Date.now();$(this).next().text(limitText(this.value))" ' +
            'onchange="setLimit(\'' + vin + '\',this.value)">' +
            '<b>' + limitText(val) + '</b></span>';
@@ -1777,7 +1815,8 @@ function setLimit(vin, val) {
         function (r) { res(r, 'Ladelimit gesetzt: ' + limitText(val)); });
 }
 function refresh() { if (Date.now() - sliding > 30000) api('state', {}, render); }
-refresh(); setInterval(refresh, 10000);
+refresh(); setInterval(function () { if (!document.hidden) refresh(); }, 10000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
 </script>
 <?php endif; ?>
 

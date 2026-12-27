@@ -191,7 +191,8 @@ function update() {
     }).catch(function () { /* keep last state, retry later */ });
 }
 update();
-setInterval(update, REFRESH);
+setInterval(function () { if (!document.hidden) update(); }, REFRESH);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) update(); });
 </script>
 </body>
 </html>
