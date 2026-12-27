@@ -414,6 +414,14 @@ switch ($a) {
                                $p('param') === '' ? null : substr(preg_replace('/[^0-9:.]/', '', $p('param')), 0, 8), 'web');
         echo json_encode($ok ? array('ok' => true) : array('ok' => false, 'error' => 'Befehl konnte nicht gespeichert werden'));
         break;
+    case 'udp-check':                  // free / duplicate UDP ports (settings, also for values not saved yet)
+        echo json_encode(st_cli('udp-check', array('param' => json_encode(array(
+            'port' => intval($p('port')), 'cmd_port' => intval($p('cmd_port')),
+            'ms' => preg_replace('/[^A-Za-z0-9.\-:]/', '', $p('ms')), 'refresh' => $p('refresh') === '1')))));
+        break;
+    case 'udp-all':
+        echo json_encode(st_cli('udp-all'));
+        break;
     case 'notify-test':
         echo json_encode(st_cli('notify-test'));
         break;

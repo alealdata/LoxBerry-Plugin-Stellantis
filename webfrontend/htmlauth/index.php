@@ -179,11 +179,11 @@ wenn sich das Fahrzeug bewegt hat, maximal 1 Anfrage pro Sekunde.</p>
 <button class="st-btn" type="button" onclick="geoTest()">Geocoding testen (aktuelle Position)</button>
 <span class="st-muted">fragt alle Varianten ab, zeigt die Rohantwort und leert den Adress-Zwischenspeicher</span>
 <pre id="geoout" class="st-log" style="display:none;white-space:pre-wrap"></pre>
-<h3>UDP</h3>
+<h3 id="udp">UDP</h3>
 <?php $msl = st_r('miniservers', $acc); $msl = isset($msl['miniservers']) ? $msl['miniservers'] : array(); $udpms = $cfg['udp_ms'] ?? '1'; ?>
-<label><input type="checkbox" name="udp_enabled" value="1" data-role="none" <?=!empty($cfg['udp_enabled']) ? 'checked' : ''?>> Zahlenwerte per UDP direkt an den Miniserver senden (zusätzlich zu MQTT)</label>
+<label><input type="checkbox" name="udp_enabled" value="1" data-role="none" <?=!empty($cfg['udp_enabled']) ? 'checked' : ''?>> <b>Werte per UDP senden</b> – Zahlenwerte direkt an den Miniserver, ohne MQTT Gateway</label>
 <label>Miniserver (oder IP-Adresse)</label>
-<select id="udp_ms_sel" data-role="none" onchange="document.getElementById('udp_ms').value=this.value">
+<select id="udp_ms_sel" data-role="none" onchange="document.getElementById('udp_ms').value=this.value; udpCheck()">
 <?php foreach ($msl as $n => $m): ?>
     <option value="<?=h($n)?>" <?=$udpms == $n ? 'selected' : ''?>><?=h($m['name'])?> (<?=h($m['ip'])?>)</option>
 <?php endforeach; ?>
@@ -192,19 +192,29 @@ wenn sich das Fahrzeug bewegt hat, maximal 1 Anfrage pro Sekunde.</p>
 <input type="text" name="udp_ms" id="udp_ms" value="<?=h($udpms)?>" placeholder="Miniserver-Nr. oder IP">
 <label>UDP-Port am Miniserver (virtueller UDP-Eingang)</label>
 <input type="number" name="udp_port" min="1" max="65535" value="<?=h($cfg['udp_port'] ?? 7050)?>">
-<label><input type="checkbox" name="udp_cmd_enabled" value="1" data-role="none" <?=!empty($cfg['udp_cmd_enabled']) ? 'checked' : ''?>> Befehle per UDP empfangen (virtueller UDP-Ausgang in Loxone)</label>
+<div id="udp_box" class="st-udpbox" aria-live="polite">Prüfe, ob der Port frei ist …</div>
+<p><a class="st-btn" data-ajax="false" href="ajax.php?action=template&amp;type=udp" onclick="return udpSaved()">Vorlage für UDP-Eingang herunterladen</a>
+<button class="st-btn" type="button" onclick="udpAll(this)">Alle Werte jetzt senden</button>
+<span class="st-muted" id="udp_sent"></span></p>
+<label><input type="checkbox" name="udp_cmd_enabled" value="1" data-role="none" <?=!empty($cfg['udp_cmd_enabled']) ? 'checked' : ''?>> <b>Befehle per UDP empfangen</b> (virtueller UDP-Ausgang in Loxone)</label>
 <label>UDP-Befehlsport am LoxBerry</label>
 <input type="number" name="udp_cmd_port" min="1" max="65535" value="<?=h($cfg['udp_cmd_port'] ?? 7051)?>">
+<div id="udp_cmdbox" class="st-udpbox" aria-live="polite"></div>
 <label>Erlaubte Absender-IPs (Komma-getrennt, leer = nur der Miniserver oben, * = alle)</label>
 <input type="text" name="udp_cmd_allow" value="<?=h($cfg['udp_cmd_allow'] ?? '')?>">
-<label><input type="checkbox" name="text_http_enabled" value="1" data-role="none" <?=!empty($cfg['text_http_enabled']) ? 'checked' : ''?>> Texte (Adresse, Ladestatus, Befehlsergebnis …) direkt an virtuelle Texteingänge des Miniservers senden (HTTP, Miniserver aus der Auswahl oben bzw. Nr. 1)</label>
-<label>UDP-Port des MQTT Gateways zum Miniserver (nur für die MQTT-UDP-Vorlage)</label>
-<input type="number" name="mqtt_udp_port" min="1" max="65535" value="<?=h($cfg['mqtt_udp_port'] ?? 11883)?>">
+<p><a class="st-btn" data-ajax="false" href="ajax.php?action=template&amp;type=cmd-udp" onclick="return udpSaved()">Vorlage für UDP-Befehle herunterladen</a></p>
+<details class="st-udpknown" id="udp-ports"><summary>Belegte UDP-Ports anzeigen</summary>
+<div id="udp_known">Prüfe …</div>
+<p><button class="st-btn" type="button" onclick="udpCheck(true)">Neu prüfen</button></p></details>
 <p class="st-muted">Format der UDP-Werte: <code><?=h($topic)?>/<?=$VEH?>/&lt;wert&gt;=&lt;zahl&gt;</code> (ein Paket pro Wert),
 z. B. <code><?=h($topic)?>/<?=$vehEx?>/battery=80</code>.
 Texte (Adresse, Ladestatus-Text …) gehen per UDP nicht – dafür MQTT/HTTP nutzen.
-Befehle per UDP: <code><?=$VEH?> lock</code> bzw. <code><?=$VEH?> set_charge_limit 80</code>.
-Passende Vorlagen gibt es im Tab „Loxone“.<br><?=st_veh_legend($vehIds, $useNames, true)?></p>
+Befehle per UDP: <code><?=$VEH?> lock</code> bzw. <code><?=$VEH?> set_charge_limit 80</code>.<br><?=st_veh_legend($vehIds, $useNames, true)?></p>
+<label>UDP-Port des MQTT Gateways zum Miniserver (nur für die MQTT-UDP-Vorlage)</label>
+<input type="number" name="mqtt_udp_port" min="1" max="65535" value="<?=h($cfg['mqtt_udp_port'] ?? 11883)?>">
+<label><input type="checkbox" name="text_http_enabled" value="1" data-role="none" <?=!empty($cfg['text_http_enabled']) ? 'checked' : ''?>> Texte (Adresse, Ladestatus, Befehlsergebnis …) direkt an virtuelle Texteingänge des Miniservers senden (HTTP, Miniserver aus der Auswahl oben bzw. Nr. 1)</label>
+<style>.st-udpbox{margin:6px 0 10px;padding:8px 12px;border-radius:8px;background:#eef3f8;font-size:13px}.st-udpbox:empty{display:none}
+.st-udpbox.ok{background:#e8f5e9;color:#1b5e20}.st-udpbox.warn{background:#fff3e0;color:#7a3e00}.st-udpknown{margin:8px 0}.st-udpknown summary{cursor:pointer;color:#1f3a5f}.st-udplist{max-height:420px;overflow:auto;margin:6px 0 12px}.st-udplist td{vertical-align:top}.st-udplist tr.mine td{background:#e8f5e9}</style>
 <label>Loglevel</label>
 <select name="loglevel" data-role="none">
 <?php foreach (array('DEBUG', 'INFO', 'WARNING', 'ERROR') as $l): ?>
@@ -514,8 +524,92 @@ function saveSettings() {
     var names = ['mqtt_live_updates', 'battery_values_correction', 'geocode', 'notify_login', 'udp_enabled', 'udp_cmd_enabled', 'mqtt_enabled', 'text_http_enabled'];
     if ($('[name=use_vehicle_names]').length) names.push('use_vehicle_names');
     names.forEach(function (k) { if (!d[k]) d[k] = '0'; });
-    api('save', d, function (r) { res(r, 'Gespeichert – der Daemon übernimmt die Änderungen automatisch.'); });
+    var was = udpForm();
+    api('save', d, function (r) { if (r.ok) udpOrig = was; res(r, 'Gespeichert – der Daemon übernimmt die Änderungen automatisch.'); });
 }
+var udpSeq = 0, udpTimer = 0, udpOrig = '';
+function udpField(n) { return $('#fset [name=' + n + ']'); }
+function udpForm() {     // everything that changes the templates or the target
+    return ['udp_enabled', 'udp_ms', 'udp_port', 'udp_cmd_enabled', 'udp_cmd_port', 'topic', 'use_vehicle_names'].map(function (n) {
+        var f = udpField(n); return f.is(':checkbox') ? f.prop('checked') : f.val();
+    }).join('|');
+}
+function udpSaved() {
+    if (udpForm() === udpOrig) return true;
+    showMsg(false, 'Bitte zuerst speichern, danach passen Vorlage und Versand zu den neuen Einstellungen.');
+    return false;
+}
+function udpUse(n, v) { udpField(n).val(v); udpCheck(); }
+function udpList(l) { return l.map(function (k) { return '<b>' + esc(k.source) + '</b>: ' + esc(k.what); }).join('<br>'); }
+function udpFree(field, port, now) {
+    return port && port !== now ? '<br><button class="st-btn" type="button" onclick="udpUse(\'' + field + '\',' + Number(port) + ')">Freien Port ' + Number(port) + ' übernehmen</button>' : '';
+}
+// one row per port: who sends to it and which virtual UDP input listens there
+function udpOverview(r) {
+    var rows = {}, lb = {}, own = 'Stellantis Vehicles (dieses Plugin)';
+    function add(list, port, col, text, mine) {
+        var x = list[port] = list[port] || {a: [], b: [], mine: false};
+        if (x[col].indexOf(text) < 0) x[col].push(text);
+        if (mine) x.mine = true;
+    }
+    r.known.forEach(function (k) {
+        var other = k.ms && r.ip && k.ms !== r.ip ? ' → ' + k.ms : '';
+        if (k.side === 'loxberry') add(lb, k.port, 'a', k.source + ': ' + k.what);
+        else if (k.side === 'miniserver' && k.source === 'Loxone-Projekt') add(rows, k.port, 'b', k.what.replace(/^UDP-Eingang /, '') + other);
+        else if (k.side === 'miniserver') add(rows, k.port, 'a', (k.source === 'Miniserver' ? '' : k.source + ': ') + k.what + other);
+    });
+    if (udpField('udp_enabled').prop('checked')) add(rows, r.port, 'a', own, true);
+    if (udpField('udp_cmd_enabled').prop('checked')) add(lb, r.cmd_port, 'a', own + ': Befehle', true);
+    function table(list, two) {
+        return '<div class="st-udplist"><table class="st-t"><tr><th>Port</th><th>' + (two ? 'Sender' : 'Programm') + '</th>' + (two ? '<th>UDP-Eingang in Loxone</th>' : '') + '</tr>' +
+            Object.keys(list).map(Number).sort(function (x, y) { return x - y; }).map(function (p) {
+                var x = list[p];
+                return '<tr' + (x.mine ? ' class="mine"' : '') + '><td><b>' + p + '</b></td><td>' + (x.a.map(esc).join('<br>') || '–') + '</td>' + (two ? '<td>' + (x.b.map(esc).join('<br>') || '–') + '</td>' : '') + '</tr>';
+            }).join('') + '</table></div>';
+    }
+    return '<p><b>' + Object.keys(rows).length + ' Ports am Miniserver belegt.</b>' + (r.free ? ' Nächster freier Port: <b>' + r.free + '</b>' : '') + '</p>' + table(rows, true) +
+           '<p><b>Am LoxBerry (Empfang)</b></p>' + table(lb, false);
+}
+function udpCheck(refresh) {
+    var my = ++udpSeq, box = $('#udp_box'), cbox = $('#udp_cmdbox');
+    api('udp-check', {port: udpField('udp_port').val(), cmd_port: udpField('udp_cmd_port').val(), ms: $('#udp_ms').val(), refresh: refresh === true ? '1' : '0'}, function (r) {
+        if (my !== udpSeq) return;           // a newer check is running
+        if (!r.ok) { box.attr('class', 'st-udpbox warn').text('Port nicht prüfbar: ' + (r.error || '')); cbox.attr('class', 'st-udpbox').empty(); return; }
+        var read = r.projects.some(function (p) { return p.file; }), h;
+        if (!r.ip) {
+            box.attr('class', 'st-udpbox warn').text('Die Miniserver-Adresse „' + r.host + '“ ist nicht auflösbar.');
+        } else if (r.conflicts.length) {
+            box.attr('class', 'st-udpbox warn').html('Port ' + r.port + ' ist schon belegt:<br>' + udpList(r.conflicts) + udpFree('udp_port', r.suggest, r.port));
+        } else {
+            h = 'Port ' + r.port + ' ist frei.';
+            if (r.own_inputs.indexOf(r.port) >= 0) h = 'Port ' + r.port + ' passt: Der Stellantis-Eingang ist im Loxone-Projekt angelegt.';
+            else if (r.own_inputs.length) h += ' Achtung: Der Stellantis-Eingang im Loxone-Projekt hört auf Port ' + r.own_inputs.join(', ') + '.' + udpFree('udp_port', r.suggest, r.port);
+            else if (read) h += ' Im Loxone-Projekt fehlt noch der UDP-Eingang – Vorlage herunterladen und einlesen.';
+            box.attr('class', 'st-udpbox ' + (r.own_inputs.length && r.own_inputs.indexOf(r.port) < 0 ? 'warn' : 'ok')).html(h);
+        }
+        if (r.cmd_conflicts.length) cbox.attr('class', 'st-udpbox warn').html('Port ' + r.cmd_port + ' ist schon belegt:<br>' + udpList(r.cmd_conflicts) + udpFree('udp_cmd_port', r.cmd_suggest, r.cmd_port));
+        else cbox.attr('class', 'st-udpbox ok').text('Port ' + r.cmd_port + ' ist frei bzw. wird schon von diesem Plugin genutzt.');
+        h = udpOverview(r) + r.projects.map(function (p) {
+            var d = /_(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)\d\d\.zip$/i.exec(p.file);
+            return '<p class="st-muted">' + esc(p.name) + ': ' + (d ? 'Loxone-Projekt vom ' + d[3] + '.' + d[2] + '.' + d[1] + ' ' + d[4] + ':' + d[5] + ' mit ' + p.inputs + ' UDP-Eingängen gelesen. ' : '') +
+                   (p.error ? '<span class="st-err">' + esc(p.error) + '</span>' : '') + '</p>';
+        }).join('');
+        $('#udp_known').html(h);
+        var s = r.sent || {};
+        $('#udp_sent').text(s.error ? 'Senden fehlgeschlagen: ' + s.error : s.ts ? 'Zuletzt gesendet: ' + new Date(s.ts * 1000).toLocaleString('de-AT') : '');
+    });
+}
+function udpAll(b) {
+    if (!udpSaved()) return;
+    b.disabled = true;
+    api('udp-all', {}, function (r) { b.disabled = false; res(r, (r.count || 0) + ' Werte an ' + r.host + ', Port ' + r.port + ' gesendet.'); });
+}
+$(function () {
+    udpOrig = udpForm();
+    $('#fset').on('input', '[name=udp_port],[name=udp_cmd_port],[name=udp_ms]', function () { clearTimeout(udpTimer); udpTimer = setTimeout(udpCheck, 600); });
+    $('#fset').on('change', '[name=udp_enabled],[name=udp_cmd_enabled]', function () { udpCheck(); });
+    udpCheck();
+});
 function notifyTest() {
     api('notify-test', {}, function (r) { res(r, 'Test gesendet: Benachrichtigung im LoxBerry, login_expired ist etwa 1 Minute lang 1.'); });
 }

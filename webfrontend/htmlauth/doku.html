@@ -387,6 +387,19 @@ Der Tab <b>Loxone</b> zeigt, welche Gateway-Version läuft und ob das Abonnement
 <li><b>UDP</b> (Einstellungen → UDP): Zahlenwerte direkt an den Miniserver, Format <code>stellantis/&lt;Fahrzeug&gt;/&lt;wert&gt;=&lt;zahl&gt;</code>.</li>
 <li><b>Texte</b> (Adresse, Ladestatus …): über MQTT Gateway (HTTP-Modus) oder direkt per HTTP an virtuelle Texteingänge.</li>
 </ul>
+<h3 id="udp-einrichten">UDP einrichten</h3>
+<ol>
+<li><b>Einstellungen → UDP:</b> „Werte per UDP senden“ einschalten und den Miniserver wählen.</li>
+<li><b>Port:</b> Unter dem Feld steht, ob der Port frei ist. Ist er belegt, nennt das Plugin den anderen Nutzer und bietet mit
+<b>„Freien Port übernehmen“</b> einen freien an.</li>
+<li><b>Speichern</b>, dann <b>„Vorlage für UDP-Eingang herunterladen“</b>, in Loxone Config unter Virtuelle Eingänge einlesen und in den Miniserver speichern.</li>
+<li><b>„Alle Werte jetzt senden“</b> drücken – die Eingänge zeigen sofort Werte. Danach sendet das Plugin Änderungen selbst, alle 5 Minuten kommt alles.</li>
+<li><b>Befehle (optional):</b> „Befehle per UDP empfangen“ einschalten, speichern und die Vorlage für UDP-Befehle einlesen.</li>
+</ol>
+<p>Geprüft werden die festen Ports des Miniservers, das MQTT Gateway, alle installierten Plugins, offene Ports am LoxBerry und die
+UDP-Eingänge im Loxone-Projekt. Das Projekt liest das Plugin direkt vom Miniserver (nur lesend, gespeichert werden nur Namen und Ports).
+Der in LoxBerry eingetragene Miniserver-Benutzer braucht dafür Vollzugriff; ohne ihn entfällt nur dieser Teil der Prüfung.
+Die Übersicht <b>„Belegte UDP-Ports anzeigen“</b> (zum Aufklappen) zeigt für jeden Port, wer dorthin sendet und welcher UDP-Eingang in Loxone darauf hört; dieses Plugin ist grün markiert.</p>
 <h3>Befehle</h3>
 <ul>
 <li><b>HTTP</b>: <code>http://&lt;loxberry&gt;/plugins/stellantis/cmd.php?key=&lt;Schlüssel&gt;&amp;vin=&lt;Fahrzeug&gt;&amp;cmd=lock</code></li>
@@ -429,7 +442,7 @@ http://&lt;loxberry&gt;/plugins/stellantis/values.php?key=&lt;Lese-Schlüssel&gt
 <tr><td>Abfrage &amp; MQTT</td><td>Abfrageintervall, max. Anfragen pro Konto und Tag, MQTT an/aus, Basistopic, Live-Events</td></tr>
 <tr><td>Meldung bei abgelaufener Anmeldung</td><td>LoxBerry-Benachrichtigung an/aus, „Meldung testen“ – siehe Abschnitt 3.2</td></tr>
 <tr><td>Adresse aus GPS</td><td>Geocoding-Server, Mindestbewegung, „Geocoding testen“ (zeigt Rohdaten)</td></tr>
-<tr><td>UDP</td><td>Miniserver, Ports, UDP-Befehle, erlaubte Absender, Texte per HTTP</td></tr>
+<tr><td>UDP</td><td>Miniserver, Ports mit Prüfung auf freie Ports, Vorlagen, „Alle Werte jetzt senden“, UDP-Befehle, erlaubte Absender, Texte per HTTP</td></tr>
 <tr><td>Fahrzeuge</td><td>Friendly Name, Ladelimit, Ladezeit, Kartensymbol; Namen statt VIN in Topics</td></tr>
 <tr><td>Backup / HA-Abgleich / Daemon</td><td>siehe Abschnitte 12 und 13; Daemon neu starten</td></tr>
 <tr><td>Plugin-Logo</td><td>Logo im LoxBerry-Menü: Marke (Hintergrundfarbe), Fahrzeugtyp, Lackfarbe, Elektro-Blitz – siehe unten</td></tr>

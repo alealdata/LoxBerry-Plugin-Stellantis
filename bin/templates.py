@@ -153,6 +153,16 @@ def udp_line(topic, vin, key, value):
     return "%s/%s/%s=%s" % (topic, vin, key, value)
 
 
+def udp_values(values):
+    """{key: number} of all values that go out via UDP (texts and unknown values do not)."""
+    res = {}
+    for k, v in values.items():
+        if v is None or isinstance(v, str) or (k not in NUMERIC_KEYS and not core.is_place_output(k)):
+            continue
+        res[k] = int(v) if isinstance(v, bool) else round(v, 6) if isinstance(v, float) else v
+    return res
+
+
 LOGIN_TITLE = "Stellantis Anmeldung abgelaufen"
 YESNO_UNIT = "<v>"   # display format of the yes/no (0/1) UDP inputs in Loxone Config
 

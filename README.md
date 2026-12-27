@@ -33,6 +33,9 @@ Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
   (Link steht im Plugin unter „Fahrzeuge“ und „Loxone“, z. B. für den Webpage-Baustein der Loxone-App)
 - UDP: Zahlenwerte direkt an den Miniserver (`<topic>/<Fahrzeug>/<wert>=<zahl>`), Befehle per UDP empfangen
   (`<Fahrzeug> lock`, nur von erlaubten Absendern, Standard: Miniserver-IP)
+- UDP-Portprüfung (Einstellungen → UDP): findet einen freien Port und warnt vor doppelt belegten – geprüft werden Miniserver,
+  MQTT Gateway, die anderen installierten Plugins, offene Ports am LoxBerry und die UDP-Eingänge im Loxone-Projekt auf dem
+  Miniserver (nur lesend, braucht einen Miniserver-Benutzer mit Vollzugriff); „Alle Werte jetzt senden“ zum Testen
 - Friendly Name pro Fahrzeug (Einstellungen → Fahrzeuge); optional statt der VIN in MQTT-Topics, UDP und
   Loxone-Eingängen (`stellantis/e-208/battery`). Befehle akzeptieren VIN und Name; alte Topics werden beim Umstellen gelöscht
 - Meldung bei abgelaufener Anmeldung: LoxBerry-Benachrichtigung (auch per E-Mail, wenn dort eingerichtet) und der Wert

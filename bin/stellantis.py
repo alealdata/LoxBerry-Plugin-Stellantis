@@ -374,6 +374,7 @@ class Daemon:
         self.remote_status = ""
         self.udp_sock = None
         self.udp_warned = False
+        self.udp_state = {}         # last transmission for the settings page: ts, error
         self.udp_listener = None
         self.text_cache = {}
         self.text_warned = False
@@ -457,6 +458,10 @@ class Daemon:
                     for av in self.acc_vehicles.values():   # republish info topics under the new identifier
                         av["ts"] = 0
                 self.udp_warned = False
+                if any(old.get(k) != self.cfg.get(k) for k in ("udp_enabled", "udp_ms", "udp_port")):
+                    self.udp_cache = {}     # new target: send everything with the next poll
+                    self.udp_state = {}
+                    self.login_send_at = 0
                 self.text_cache = {}        # resend texts with the new settings
                 self.next_poll = 0
 
@@ -698,13 +703,7 @@ class Daemon:
         sent = 0
         vid = self.vid(vin)
         full = time.time() >= self.udp_full_at
-        for k, v in values.items():
-            if (k not in templates.NUMERIC_KEYS and not core.is_place_output(k)) or v is None or isinstance(v, str):
-                continue
-            if isinstance(v, bool):
-                v = int(v)
-            if isinstance(v, float):
-                v = round(v, 6)
+        for k, v in templates.udp_values(values).items():
             if not full and self.udp_cache.get((vin, k)) == v:     # unchanged -> resent with the next full cycle
                 continue
             self.udp_cache[(vin, k)] = v
@@ -712,8 +711,15 @@ class Daemon:
                 self.udp_sock.sendto(templates.udp_line(self.topic, vid, k, v).encode("utf-8"), (ip, port))
                 sent += 1
             except OSError as e:
+                self.udp_cache.pop((vin, k), None)
+                self.udp_state = dict(self.udp_state, error="%s:%s – %s" % (ip, port, e))
                 LOG.warning("UDP an %s:%s fehlgeschlagen: %s", ip, port, e)
                 break
+            if sent % 10 == 0:
+                time.sleep(0.02)        # a burst of datagrams would overrun the Miniserver
+        else:
+            if sent:
+                self.udp_state = {"ts": int(time.time()), "error": ""}
         if sent:
             LOG.debug("UDP: %d Werte für %s an %s:%s", sent, vin, ip, port)
 
@@ -1481,6 +1487,7 @@ class Daemon:
                               "api": core.RATE.stats(a["id"]),
                               "cloud": clouds.CLOUD_BRANDS[a["brand"]]["cloud"] if clouds.is_cloud_account(a) else None}
                              for a in core.accounts(self.cfg)],
+                "udp": dict(self.udp_state),
                 "abrp": {vin: dict(x) for vin, x in self.abrp_state.items()},
                 "poll_interval_effective": self.interval(),
                 # copies: MQTT event threads may change the values while the file is written
@@ -1820,6 +1827,33 @@ def out(obj, code=0):
     sys.exit(code)
 
 
+def udp_send_all(cfg):
+    """Button: every value now, also unchanged ones (e.g. after importing the template)."""
+    if not cfg.get("udp_enabled"):
+        raise core.StellantisError("Der UDP-Versand ist ausgeschaltet. Bitte einschalten und speichern.")
+    host, port = core.resolve_miniserver_ip(cfg.get("udp_ms", "1")), int(cfg.get("udp_port", 7050))
+    if not host:
+        raise core.StellantisError("UDP: keine Miniserver-Adresse – bitte in den Einstellungen festlegen")
+    topic = cfg.get("topic") or "stellantis"
+    state = core.read_json(core.STATE_FILE, {}) or {}
+    values = state.get("values") or {}
+    ids = core.vehicle_ids(cfg, [v["vin"] for v in state.get("vehicles") or []] or list(values))
+    lines = [templates.udp_line(topic, ids.get(vin, vin), k, v)
+             for vin, vals in values.items() for k, v in templates.udp_values(vals).items()]
+    expired = any(clouds.load_credentials(a["id"]).get("rejected") if clouds.is_cloud_account(a)
+                  else core.oauth_expired(core.load_tokens(a["id"])) for a in core.accounts(cfg))
+    lines.append(templates.udp_line(topic, "daemon", "login_expired", int(expired)))
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            for i, line in enumerate(lines):
+                if i and i % 10 == 0:
+                    time.sleep(0.02)
+                s.sendto(line.encode("utf-8"), (host, port))
+    except OSError as e:
+        raise core.StellantisError("UDP an %s:%s fehlgeschlagen: %s" % (host, port, e))
+    return {"ok": True, "count": len(lines), "host": host, "port": port}
+
+
 def logo_defaults(cfg):
     """Logo proposal from the first account / vehicle (brand app, vehicle symbol, electric?)."""
     acc = core.accounts(cfg)[0] if core.accounts(cfg) else {}
@@ -2093,6 +2127,13 @@ def main():
             except OSError:
                 pass
             out({"ok": True})
+        if a.action == "udp-check":
+            import udpports
+            q = json.loads(a.param) if a.param else {}
+            res = udpports.check(cfg, q.get("port"), q.get("cmd_port"), q.get("ms"), bool(q.get("refresh")))
+            out(dict(res, sent=(core.read_json(core.STATE_FILE, {}) or {}).get("udp") or {}))
+        if a.action == "udp-all":
+            out(udp_send_all(cfg))
         if a.action == "miniservers":
             out({"ok": True, "miniservers": core.miniservers()})
         if a.action in ("logout", "account-delete-files"):
