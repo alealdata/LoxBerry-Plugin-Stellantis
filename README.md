@@ -147,10 +147,10 @@ Schritt-für-Schritt-Anleitung zur manuellen Anmeldung über die Browser-Entwick
 
 ### Online-Update
 
-Ab Version 0.10.6 sucht LoxBerry selbst nach neuen Versionen (Datei `release.cfg` in diesem Repo, sie zeigt auf das ZIP im
-neuesten GitHub-Release). Einstellung: *System → Plugin-Verwaltung* → beim Plugin in der Spalte **Auto-Update**
-„Benachrichtigen“ oder „Releases installieren“ wählen. Versionen vor 0.10.6 kennen die Update-Adresse noch nicht –
-0.10.6 daher einmalig von Hand aus den [Releases](https://github.com/alealdata/LoxBerry-Plugin-Stellantis/releases) installieren.
+LoxBerry sucht selbst nach neuen Versionen (`release.cfg` in diesem Repo zeigt auf das ZIP im aktuellen
+[Release](https://github.com/alealdata/LoxBerry-Plugin-Stellantis/releases/latest)). Einstellung: *System → Plugin-Verwaltung* → beim Plugin in der Spalte
+**Auto-Update** „Benachrichtigen“ oder „Releases installieren“ wählen. Vorabversionen (Beta) stehen in
+`prerelease.cfg` und kommen nur mit der Einstellung für Pre-Releases automatisch.
 Einstellungen, Anmeldung, Orte und Fahrtenbuch bleiben bei jedem Update erhalten.
 
 ## Hinweise

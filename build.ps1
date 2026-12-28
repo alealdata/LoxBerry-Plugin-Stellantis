@@ -1,4 +1,8 @@
 # Builds the LoxBerry plugin ZIP: PNG icons, LF line endings, unix permissions
+# build.ps1        -> release: writes release.cfg and prerelease.cfg
+# build.ps1 -Beta  -> beta: writes only prerelease.cfg, normal users keep the last release
+#                     (plain version numbers only: LoxBerry 3 cannot compare "-beta" suffixes)
+param([switch]$Beta)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $root
@@ -95,5 +99,6 @@ $repo = 'https://github.com/alealdata/LoxBerry-Plugin-Stellantis'
 $rel = "[AUTOUPDATE]`n# LoxBerry online update - written by build.ps1, do not edit by hand`n" +
        "VERSION=$version`nARCHIVEURL=$repo/releases/download/v$version/loxberry-stellantis-$version.zip`n" +
        "INFOURL=$repo/releases/tag/v$version`n"
-[IO.File]::WriteAllText((Join-Path $root 'release.cfg'), $rel, (New-Object System.Text.UTF8Encoding $false))
-Write-Output "Built $zipPath"
+$cfgs = if ($Beta) { @('prerelease.cfg') } else { @('release.cfg', 'prerelease.cfg') }
+foreach ($c in $cfgs) { [IO.File]::WriteAllText((Join-Path $root $c), $rel, (New-Object System.Text.UTF8Encoding $false)) }
+Write-Output "Built $zipPath ($(if ($Beta) { 'beta' } else { 'release' }): $($cfgs -join ', '))"
