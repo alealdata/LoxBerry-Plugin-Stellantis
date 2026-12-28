@@ -114,6 +114,14 @@ if (window.jQuery) {
 }
 </script>
 <script src="/plugins/<?=h(basename(LBPHTMLDIR))?>/icons.js"></script>
+<script src="/plugins/<?=h(basename(LBPHTMLDIR))?>/ticker.js"></script>
+<script>
+$(function () {      // ticker "Stellantis offline" at the bottom of every tab
+    stTicker(<?=json_encode(array('ts' => $state['ts'] ?? 0, 'accounts' => array_map(function ($a) {
+        return array('name' => $a['name'] ?? '', 'servers' => $a['servers'] ?? null); }, $state['accounts'] ?? array())), JSON_HEX_TAG)?>);
+    setInterval(function () { if (!document.hidden) $.post('ajax.php', {action: 'state'}, function (r) { stTicker(r.state); }, 'json'); }, 30000);
+});
+</script>
 <style>.st-iconrow{padding-bottom:10px!important}.st-iconrow > *{vertical-align:middle;margin-right:6px}.st-iconprev svg{display:inline-block!important}</style>
 <script>
 var ACC = <?=json_encode($acc)?>;        // selected account (login / remote tabs)
@@ -171,6 +179,20 @@ Für eine <b>Push-Nachricht aufs Handy</b> sendet das Plugin zusätzlich <code><
 per MQTT und UDP an Loxone – Anleitung in der <a href="doku.html#login-meldung" data-ajax="false" target="_blank">Dokumentation</a>.</p>
 <button class="st-btn" type="button" onclick="notifyTest()">Meldung testen</button>
 <span class="st-muted">schickt eine Test-Benachrichtigung und setzt <code>login_expired</code> für etwa 1 Minute auf 1</span>
+<h3>Meldung, wenn Stellantis offline ist</h3>
+<label><input type="checkbox" name="notify_server_down" value="1" data-role="none" <?=($cfg['notify_server_down'] ?? true) ? 'checked' : ''?>> E-Mail / LoxBerry-Benachrichtigung, wenn der Stellantis-Server offline ist</label>
+<label><input type="checkbox" name="notify_server_up" value="1" data-role="none" <?=($cfg['notify_server_up'] ?? true) ? 'checked' : ''?>> E-Mail / LoxBerry-Benachrichtigung, wenn er wieder verfügbar ist</label>
+<label>Erst melden, wenn der Ausfall länger dauert als (Minuten, 0–1440)</label>
+<input type="number" name="notify_server_minutes" min="0" max="1440" value="<?=h($cfg['notify_server_minutes'] ?? 15)?>">
+<p class="st-muted">Kurze Aussetzer sind bei Stellantis häufig und werden nicht gemeldet. „Wieder verfügbar“ kommt, wenn der Server 5 Minuten lang stabil läuft,
+und nur nach einem Ausfall, der länger als die eingestellte Zeit gedauert hat. Für die E-Mail muss in LoxBerry der Mailserver eingerichtet sein und dort das Senden von
+Plugin-Fehlern (offline) und Plugin-Infos (wieder verfügbar) eingeschaltet sein.</p>
+<button class="st-btn" type="button" onclick="notifyTest('server')">E-Mail testen</button>
+<h3>Befehle nach einer Störung nachholen</h3>
+<label>Nachholen bis höchstens (Minuten, 0 = aus, max. 120)</label>
+<input type="number" name="defer_minutes" min="0" max="120" value="<?=h($cfg['defer_minutes'] ?? 30)?>">
+<p class="st-muted">Gilt für Klimatisierung, Laden, Ladezeit und Ladelimit, wenn ein Befehl wegen einer Störung nicht gesendet werden konnte. Es zählt immer nur der neueste Befehl.
+Verriegeln, Entriegeln, Hupe, Licht und Aufwecken werden aus Sicherheitsgründen <b>nie</b> nachgeholt.</p>
 <h3>Adresse aus GPS-Position</h3>
 <label><input type="checkbox" name="geocode" value="1" data-role="none" <?=($cfg['geocode'] ?? true) ? 'checked' : ''?>> Breiten-/Längengrad in Straße, Hausnummer, PLZ und Ort umrechnen</label>
 <label>Geocoding-Server (Nominatim-kompatibel)</label>
@@ -524,7 +546,7 @@ $(function () {
 function saveSettings() {
     var d = {};
     $('#fset').serializeArray().forEach(function (f) { d[f.name] = f.value; });
-    var names = ['mqtt_live_updates', 'battery_values_correction', 'geocode', 'notify_login', 'udp_enabled', 'udp_cmd_enabled', 'mqtt_enabled', 'text_http_enabled'];
+    var names = ['mqtt_live_updates', 'battery_values_correction', 'geocode', 'notify_login', 'eco_poll', 'notify_server_down', 'notify_server_up', 'udp_enabled', 'udp_cmd_enabled', 'mqtt_enabled', 'text_http_enabled'];
     if ($('[name=use_vehicle_names]').length) names.push('use_vehicle_names');
     names.forEach(function (k) { if (!d[k]) d[k] = '0'; });
     var was = udpForm();
@@ -613,7 +635,8 @@ $(function () {
     $('#fset').on('change', '[name=udp_enabled],[name=udp_cmd_enabled]', function () { udpCheck(); });
     udpCheck();
 });
-function notifyTest() {
+function notifyTest(what) {
+    if (what === 'server') { api('notify-test', {what: 'server'}, function (r) { res(r, 'Test gesendet: Benachrichtigung im LoxBerry und E-Mail, falls eingerichtet.'); }); return; }
     api('notify-test', {}, function (r) { res(r, 'Test gesendet: Benachrichtigung im LoxBerry, login_expired ist etwa 1 Minute lang 1.'); });
 }
 function geoTest() {
@@ -1263,7 +1286,9 @@ Damit das <b>MQTT Gateway</b> sie an den Miniserver weiterleitet, braucht es das
 <div class="<?=!empty($gw['subscribed']) ? 'lg-okbox' : 'lg-warnbox'?>">
 <b>MQTT Gateway V2</b> (neue MQTT-Integration ab LoxBerry 4):
 <?php if (!empty($gw['subscribed'])): ?>
-✔ Abonnement vorhanden (<code><?=h(implode(', ', $gw['entries']))?></code>).
+<?php if (!empty($gw['partial'])): ?>✔ Einzelne Topics abonniert (<?=count($gw['entries'])?>): <code><?=h(implode(', ', array_slice($gw['entries'], 0, 10)))?></code><?=count($gw['entries']) > 10 ? ' …' : ''?>.
+Nur diese Werte kommen im Miniserver an. Für alle Werte <code><?=h($gw['subscription'])?></code> abonnieren.
+<?php else: ?>✔ Abonnement vorhanden (<code><?=h(implode(', ', $gw['entries']))?></code>).<?php endif; ?>
 <?php else: ?>
 ✗ <b>Abonnement fehlt.</b> Gateway V2 übernimmt Abonnements von Plugins <b>nicht</b> automatisch – bitte einmalig selbst eintragen:
 <ol style="margin:6px 0 0">
@@ -1293,7 +1318,7 @@ $doc = st_value_labels(isset($state['place_outputs']) ? $state['place_outputs'] 
 foreach ($doc as $k => $d) echo '<tr><td><code>' . h($k) . '</code></td><td>' . h($d) . '</td></tr>';
 ?>
 </table>
-<p class="st-muted">Zusätzlich: <code><?=h($topic)?>/daemon/online</code>, <code>…/daemon/error</code>, <code>…/daemon/login_expired</code> (1 = Anmeldung abgelaufen), <code>…/daemon/server_online</code> (0 = Stellantis-Server gestört), <code>…/daemon/commands_24h</code>, <code>…/daemon/remote_connected</code>.</p>
+<p class="st-muted">Zusätzlich: <code><?=h($topic)?>/daemon/online</code>, <code>…/daemon/error</code>, <code>…/daemon/login_expired</code> (1 = Anmeldung abgelaufen), <code>…/daemon/server_online</code> (0 = Stellantis-Server gestört), <code>…/&lt;Fahrzeug&gt;/data_age_min</code> (Alter der Daten in Minuten, 0 = aktuell), <code>…/daemon/commands_24h</code>, <code>…/daemon/remote_connected</code>.</p>
 </div>
 <div class="st-card">
 <h3>Loxone-Vorlagen (Templates)</h3>
@@ -1807,15 +1832,68 @@ loadPlaces();
 <button class="st-btn" onclick="loadLog()">Aktualisieren</button>
 <pre class="st-log" id="log">…</pre>
 </div>
+<div class="st-card"><h3>Störungsverlauf</h3><div id="outages">Lade …</div></div>
+<div class="st-card"><h3>Diagnosepaket</h3>
+<p>Erstellt eine ZIP-Datei mit Log, Serverstatus und Einrichtungs-Check, zum Beispiel für eine Anfrage im Forum oder auf GitHub.
+Fahrgestellnummer, Namen, Adressen, Koordinaten, Fahrten, IP-Adressen und Zugangsdaten werden entfernt.</p>
+<a class="st-btn" href="ajax.php?action=diagnose" data-ajax="false">Diagnosepaket herunterladen</a>
+<span class="st-muted">Die Datei bleibt bei dir, das Plugin schickt sie nirgends hin. Bitte vor dem Weitergeben kurz durchsehen.</span></div>
 <script>
 function loadLog() { api('log', {}, function (r) { $('#log').text(r.log); var e = $('#log')[0]; e.scrollTop = e.scrollHeight; }); }
 loadLog();
+function outShow(r) {
+    if (!r.ok) { $('#outages').text(r.error || 'Fehler'); return; }
+    var e = function (t) { return $('<i>').text(t).html(); }, now = Date.now() / 1000;
+    var dur = function (s) { var m = Math.max(1, Math.floor(s / 60)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + ('0' + m % 60).slice(-2) + ' min'; };
+    var dt = function (t) { return new Date(t * 1000).toLocaleString([], {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}); };
+    var days = Math.max(1, Math.round((now - r.since) / 86400));
+    var h = '<p>' + (r.availability === null ? 'Die Aufzeichnung hat gerade begonnen.' : 'Verfügbarkeit der Stellantis-Server: <b>' + String(r.availability).replace('.', ',') + ' %</b> in ' +
+            (days === 1 ? 'den letzten 24 Stunden' : 'den letzten ' + days + ' Tagen') + (r.down ? ', ausgefallen insgesamt ' + dur(r.down) : '')) + '</p>';
+    if (!r.rows.length) h += '<p class="st-muted">Keine Ausfälle aufgezeichnet.</p>';
+    else h += '<table class="st-t"><tr><th>Beginn</th><th>Ende</th><th>Dauer</th><th>Betroffen</th></tr>' + r.rows.map(function (x) {
+        return '<tr><td>' + dt(x.from) + '</td><td>' + (x.to ? dt(x.to) : '<span class="st-err">dauert an</span>') + '</td><td>' + dur((x.to || now) - x.from) + '</td><td>' + e((x.names || []).join(', ')) + '</td></tr>';
+    }).join('') + '</table>';
+    $('#outages').html(h + '<p class="st-muted">Aufgezeichnet seit ' + dt(r.since) + ', höchstens ' + r.days + ' Tage. Kurze Aussetzer unter etwa 2 Minuten zählen nicht.</p>');
+}
+api('outages', {}, outShow);
 </script>
 
 <?php else: ?>
 <!-- ================================================================ VEHICLES -->
 <p style="margin:10px 0 0"><a class="st-btn" href="app.php" target="_blank" data-ajax="false" style="background:#2f6fde;color:#fff;border-color:#2f6fde">🖥 Moderne Fahrzeug-Ansicht öffnen</a>
 <span class="st-muted">Dashboard für den PC: Akku, Reichweite, Bedienung, Karte und Fahrtenbuch – mit hellem und dunklem Modus.</span></p>
+<details class="st-card" id="setup"><summary><b>Einrichtungs-Check</b> <span id="setup_sum" class="st-muted">wird geprüft …</span></summary>
+<div id="setup_box"></div>
+<button class="st-btn" type="button" data-role="none" onclick="setupCheck()">Neu prüfen</button></details>
+<style>#setup summary{cursor:pointer}#setup table{margin:8px 0}#setup td:first-child{width:22px;text-align:center;font-weight:bold}#setup td:nth-child(2){white-space:nowrap;padding-right:14px}
+.su-ok{color:#2e7d32}.su-err{color:#c62828}.su-warn{color:#b26a00}.su-info{color:#607d8b}</style>
+<script>
+// setup check: loaded in the background, kept for 10 minutes in this browser tab
+function setupShow(r) {
+    var e = function (t) { return $('<i>').text(t).html().replace(/"/g, '&quot;'); }, c = r.count, sym = {ok: '✓', err: '✗', warn: '!', info: '○'}, t = [];
+    if (c.err) t.push('<span class="su-err">' + c.err + (c.err === 1 ? ' Punkt fehlt' : ' Punkte fehlen') + '</span>');
+    if (c.warn) t.push('<span class="su-warn">' + c.warn + (c.warn === 1 ? ' Hinweis' : ' Hinweise') + '</span>');
+    if (!t.length) t.push('<span class="su-ok">✓ alles in Ordnung</span>');
+    $('#setup_sum').html(t.join(' · '));
+    $('#setup_box').html('<table class="st-t">' + r.items.map(function (i) {
+        return '<tr><td class="su-' + i.state + '" title="' + {ok: 'in Ordnung', err: 'fehlt', warn: 'Hinweis', info: 'optional'}[i.state] + '">' + sym[i.state] + '</td><td>' + e(i.title) + '</td><td>' + e(i.text) +
+               (i.link ? ' <a href="' + e(i.link) + '" data-ajax="false">' + e(i.label) + '</a>' : '') + '</td></tr>';
+    }).join('') + '</table><p class="st-muted">✓ in Ordnung · ✗ fehlt · ! Hinweis · ○ optional – geprüft ' + new Date(r.ts * 1000).toLocaleString() + '</p>');
+    if (c.err) $('#setup').attr('open', 'open');
+}
+function setupCheck(cached) {
+    var old = null;
+    try { old = cached && JSON.parse(sessionStorage.getItem('st_setup')); } catch (e) {}
+    if (old && Date.now() / 1000 - old.ts < 600 && !old.count.err) { setupShow(old); return; }
+    $('#setup_sum').text('wird geprüft …');
+    $.post('ajax.php', {action: 'setup-check'}, function (r) {
+        if (!r.ok) { $('#setup_sum').text('Prüfung fehlgeschlagen: ' + (r.error || '')); return; }
+        try { sessionStorage.setItem('st_setup', JSON.stringify(r)); } catch (e) {}
+        setupShow(r);
+    }, 'json').fail(function () { $('#setup_sum').text('Prüfung fehlgeschlagen'); });
+}
+$(function () { setupCheck(true); });
+</script>
 <div id="vehicles">Lade …</div>
 <div class="st-card">
 <h3>Links: moderne Ansicht, Werteseite &amp; Karte</h3>
@@ -1874,6 +1952,7 @@ function limitLine(s) {       // used / allowed in the last 24 h, per account
 function render(r) {
     lastR = r;
     var s = r.state || {}, h = '';
+    stTicker(s);
     h += '<div class="st-card">Daemon: <b>' + r.daemon + '</b> · LoxBerry-MQTT: ' + (s.mqtt_enabled === false ? 'deaktiviert' : (s.local_mqtt ? '<span class="st-ok">verbunden</span>' : '<span class="st-err">getrennt</span>')) +
          ' · Remote: ' + (s.remote_enabled ? (s.remote_connected ? '<span class="st-ok">verbunden</span>' : '<span class="st-err">' + $('<i>').text(s.remote_status || 'getrennt').html() + '</span>') : 'inaktiv') +
          ' · Stand: ' + fmtTs(s.ts) +
@@ -1886,7 +1965,7 @@ function render(r) {
         var vals = (s.values || {})[v.vin] || {};
         h += '<div class="st-card"><h3>' + $('<i>').text((v.name && v.name != v.vin ? v.name + ' – ' : '') + (v.brand || '') + ' ' + (v.label || '') + ' – ' + v.vin).html() + '</h3>';
         h += '<p class="st-muted">' + (v.motorization || '') + ((s.accounts || []).length > 1 && vals.account ? ' · Konto ' + $('<i>').text(vals.account).html() : '') +
-             ' · aktualisiert ' + fmtTs(vals.updated) + '</p><div class="st-grid">';
+             ' · aktualisiert ' + fmtTs(vals.updated) + (vals.data_age_min ? ' · <span class="st-err">Daten sind ' + (vals.data_age_min < 120 ? vals.data_age_min + ' Minuten' : Math.floor(vals.data_age_min / 60) + ' Stunden') + ' alt</span>' : '') + '</p><div class="st-grid">';
         Object.keys(labels).forEach(function (k) {
             if (vals[k] === null || vals[k] === undefined) return;
             h += '<div><b>' + labels[k] + '</b>' + $('<i>').text(vals[k]).html() + '</div>';
@@ -1911,6 +1990,11 @@ function render(r) {
         h += '</div>';
     });
     if (!(s.vehicles || []).length) h += '<div class="st-card">Noch keine Fahrzeuge – bitte unter <a href="index.php?tab=login" data-ajax="false">Anmeldung</a> einloggen.</div>';
+    if ((s.deferred || []).length) {
+        h += '<div class="st-card" style="border-color:#ffb74d;background:#fff8e1"><b>Wartet auf Stellantis:</b> ' + s.deferred.map(function (d) {
+            return $('<i>').text(cmdlabels[d.cmd] || d.cmd).html() + ' (bis ' + hm(d.until) + ' Uhr)'; }).join(', ') +
+            ' <button class="st-btn" type="button" data-role="none" onclick="api(\'deferred-clear\', {}, function (r) { res(r, \'Wartende Befehle werden abgebrochen.\'); })">Abbrechen</button></div>';
+    }
     if ((s.history || []).length) {
         // newest 4 visible; "Alle anzeigen" expands the list (state survives the 10 s refresh)
         var all = s.history, shown = histOpen ? all : all.slice(0, HIST_SHORT);

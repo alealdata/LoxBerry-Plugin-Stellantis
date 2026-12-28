@@ -19,6 +19,7 @@ header('Cache-Control: no-store');
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/plugins/<?=h($folder)?>/icons.js"></script>
 <script src="/plugins/<?=h($folder)?>/placeicons.js"></script>
+<script src="/plugins/<?=h($folder)?>/ticker.js"></script>
 <style>
 :root{--bg:#eef1f5;--card:#fff;--text:#18202a;--muted:#6b7684;--line:#e2e7ee;--accent:#2f6fde;--ok:#2e9d4c;--warn:#e09a17;--err:#d93a3a;
   --soft:#f4f6f9;--shadow:0 1px 2px rgba(16,24,40,.06),0 4px 16px rgba(16,24,40,.06);--radius:16px}
@@ -388,7 +389,7 @@ function checkPending() {
         var e = hist.filter(function (h) { return h.cmd === cmd && h.vin === p.vin && h.ts >= p.t; })[0];
         if (!e) { if (Date.now() / 1000 - p.t > 330) delete pending[cmd]; return; }
         var final = !/^läuft|schläft/.test(e.result);
-        toast((CMD[cmd] || cmd) + ': ' + e.result, /OK/.test(e.result) ? 'ok' : (final ? 'err' : ''));
+        toast((CMD[cmd] || cmd) + ': ' + e.result, /OK/.test(e.result) ? 'ok' : (final && !/^wartet/.test(e.result) ? 'err' : ''));
         if (final) delete pending[cmd]; else p.t = e.ts + 1;
     });
 }
@@ -528,7 +529,7 @@ function poll(force) {
     if (!force && (document.hidden || Date.now() - lastPoll < interval - 200)) return;
     lastPoll = Date.now();
     api('state').then(function (r) {
-        var first = !S; S = r;
+        var first = !S; S = r; stTicker(r.state);
         if (Object.keys(pending).length) checkPending();
         render(first);
     }).catch(function () { var el = document.getElementById('status'); el.innerHTML = '<span class="dot err"></span>keine Verbindung zum LoxBerry'; });

@@ -91,7 +91,8 @@ $setting_labels = array(
     'udp_cmd_allow' => 'UDP erlaubte Absender', 'mqtt_udp_port' => 'MQTT-Gateway UDP-Port (Miniserver)',
     'mqtt_gw_udp_port' => 'MQTT-Gateway UDP-Eingangsport', 'text_http_enabled' => 'Texte per HTTP an Miniserver', 'vehicles' => 'Fahrzeug-Einstellungen',
     'use_vehicle_names' => 'Namen statt VIN in Topics', 'api_daily_budget' => 'Max. Stellantis-Anfragen pro Konto/Tag',
-    'eco_poll' => 'Sparmodus beim Parken', 'logbook' => 'Fahrtenbuch aktiv', 'logbook_interval' => 'Fahrtenbuch: Erfassung alle (s)', 'logbook_stop_minutes' => 'Fahrtenbuch: Fahrtende nach (min)',
+    'eco_poll' => 'Sparmodus beim Parken', 'defer_minutes' => 'Befehle nachholen bis (min)', 'notify_login' => 'Meldung: Anmeldung abgelaufen', 'notify_server_down' => 'Meldung: Stellantis offline',
+    'notify_server_up' => 'Meldung: Stellantis wieder verfügbar', 'notify_server_minutes' => 'Meldung erst nach Ausfall von (min)', 'logbook' => 'Fahrtenbuch aktiv', 'logbook_interval' => 'Fahrtenbuch: Erfassung alle (s)', 'logbook_stop_minutes' => 'Fahrtenbuch: Fahrtende nach (min)',
     'accounts' => 'Konten', 'ha_sync' => 'HA-Abgleich aktiv', 'ha_sync_channel' => 'HA-Abgleich Kanal', 'places' => 'Orte', 'places_learning' => 'Wiederkehrende Standorte lernen',
 );
 $refresh = isset($_GET['refresh']) ? max(0, intval($_GET['refresh'])) : 30;

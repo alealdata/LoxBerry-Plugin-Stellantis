@@ -39,6 +39,12 @@ Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
 - Serverstatus und Verbrauch: zeigt, ob die Stellantis-Server online sind (`stellantis/daemon/server_online`, MQTT und UDP),
   und zählt Remote-Befehle, Aufwecken, OTP-Codes und Abfragen mit. OTP-Codes werden bei Serverstörungen nicht mehr verbraucht;
   Sparmodus für weniger Abfragen beim Parken
+- Meldung per LoxBerry-Benachrichtigung/E-Mail, wenn Stellantis offline und wieder verfügbar ist (einstellbar, ab 15 min Ausfall),
+  dazu ein Lauftext unten in der Plugin-Oberfläche und ein Störungsverlauf mit Verfügbarkeit (Tab Log)
+- Einrichtungs-Check (Tab Fahrzeuge): zeigt, was funktioniert und was noch fehlt, mit Link zur Lösung
+- Alter der Daten (`data_age_min`, MQTT und UDP), damit Loxone bei einer Störung nicht mit alten Werten arbeitet
+- Klimatisierungs- und Ladebefehle werden nach einer Störung nachgeholt (max. 30 min, einstellbar; nie Entriegeln, Hupe, Licht)
+- Diagnosepaket ohne persönliche Daten (Tab Log)
 - Friendly Name pro Fahrzeug (Einstellungen → Fahrzeuge); optional statt der VIN in MQTT-Topics, UDP und
   Loxone-Eingängen (`stellantis/e-208/battery`). Befehle akzeptieren VIN und Name; alte Topics werden beim Umstellen gelöscht
 - Meldung bei abgelaufener Anmeldung: LoxBerry-Benachrichtigung (auch per E-Mail, wenn dort eingerichtet) und der Wert

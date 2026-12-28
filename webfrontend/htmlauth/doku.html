@@ -92,6 +92,7 @@ Die Installation richtet die nötigen Python-Pakete ein.</li>
 <li>Nach etwa einer Minute erscheinen die Fahrzeuge im Tab <b>Fahrzeuge</b>.</li>
 <li>Optional: Tab <b>Remote-Befehle</b> → SMS anfordern, SMS-Code + App-PIN eingeben → Fernbefehle aktiv.</li>
 <li>Tab <b>Loxone</b>: Vorlagen herunterladen und in Loxone Config importieren.</li>
+<li>Tab <b>Fahrzeuge</b> → <b>Einrichtungs-Check</b>: zeigt, was schon funktioniert und was noch fehlt, jeweils mit einem Link zur richtigen Stelle.</li>
 </ol>
 </section>
 
@@ -442,6 +443,7 @@ http://&lt;loxberry&gt;/plugins/stellantis/values.php?key=&lt;Lese-Schlüssel&gt
 <table>
 <tr><td>Abfrage &amp; MQTT</td><td>Abfrageintervall, max. Anfragen pro Konto und Tag, MQTT an/aus, Basistopic, Live-Events</td></tr>
 <tr><td>Meldung bei abgelaufener Anmeldung</td><td>LoxBerry-Benachrichtigung an/aus, „Meldung testen“ – siehe Abschnitt 3.2</td></tr>
+<tr><td>Meldung, wenn Stellantis offline ist</td><td>E-Mail bei Ausfall und wieder verfügbar (einzeln schaltbar), Mindestdauer, „E-Mail testen“ – siehe Abschnitt 11a</td></tr>
 <tr><td>Adresse aus GPS</td><td>Geocoding-Server, Mindestbewegung, „Geocoding testen“ (zeigt Rohdaten)</td></tr>
 <tr><td>UDP</td><td>Miniserver, Ports mit Prüfung auf freie Ports, Vorlagen, „Alle Werte jetzt senden“, UDP-Befehle, erlaubte Absender, Texte per HTTP</td></tr>
 <tr><td>Fahrzeuge</td><td>Friendly Name, Ladelimit, Ladezeit, Kartensymbol; Namen statt VIN in Topics</td></tr>
@@ -476,19 +478,27 @@ Erscheint noch das alte Logo, hält der Browser es im Zwischenspeicher → Seite
 <li>bis zu 3 leere Antworten werden toleriert (Daten bleiben erhalten), danach wird <code>online</code> = 0.</li>
 </ul>
 <p>Die Zahl der Anfragen der letzten 24 h steht im Tab Fahrzeuge, unter Einstellungen und als MQTT-Wert <code>stellantis/daemon/api_requests_24h</code>.</p>
-</section>
-
-<!-- ======================================================================= -->
-<section id="abrp">
 <h3 id="serverstatus">Serverstatus und Verbrauch</h3>
 <p>Der Tab <b>Fahrzeuge</b> zeigt oben, ob die Stellantis-Server arbeiten, und wie viel in den letzten 24 Stunden verbraucht wurde. Im Tab <b>Remote-Befehle</b> stehen dieselben Werte einzeln.</p>
 <ul>
 <li><b>online</b> – der letzte Kontakt hat geklappt. <b>gestört</b> – der letzte Versuch ist gescheitert. <b>offline</b> – mehrere Versuche hintereinander sind gescheitert.</li>
 <li><b>HTTP 503</b> beim Anmeldeserver heißt: Stellantis ist ausgefallen. Bitte warten, <b>nicht neu anmelden</b>. Das Plugin prüft etwa alle 2 Minuten ohne Zugangsdaten, ob der Server wieder antwortet, und macht dann von selbst weiter.</li>
 <li><code>stellantis/daemon/server_online</code> (MQTT und UDP): 1 = in Ordnung, 0 = offline. <code>stellantis/daemon/commands_24h</code> (nur MQTT): gesendete Remote-Befehle.</li>
+<li><b>E-Mail:</b> Das Plugin meldet einen Ausfall ab 15 Minuten Dauer (einstellbar) und wenn Stellantis wieder 5 Minuten stabil läuft. Beides ist im Tab Einstellungen einzeln schaltbar.
+Die Meldung erscheint im LoxBerry und kommt per E-Mail, wenn dort der Mailserver eingerichtet ist.</li>
+<li><b>Lauftext:</b> Solange Stellantis offline ist, läuft unten in allen Tabs und in der modernen Fahrzeug-Ansicht ein roter Hinweis. Mit der Maus darauf hält er an.</li>
 <li>Für Remote-Befehle nennt Stellantis kein festes Limit, deshalb steht dort nur die Anzahl. Begrenzt sind das Aufwecken und die OTP-Codes.</li>
+<li><b>Alter der Daten:</b> <code>stellantis/&lt;Fahrzeug&gt;/data_age_min</code> (MQTT und UDP) ist 0, solange die Abfrage planmäßig läuft. Bei einer Störung steht dort, wie viele Minuten die Werte alt sind.
+Ab 15 Minuten wird zusätzlich <code>online</code> („Daten aktuell“) 0. So kann deine Loxone-Logik zum Beispiel das Laden auf einen sicheren Wert stellen. Für den neuen Eingang die Vorlage neu herunterladen.</li>
+<li><b>Befehle nachholen:</b> Klimatisierung, Laden, Ladezeit und Ladelimit werden nach einer Störung automatisch gesendet, höchstens 30 Minuten später (Tab Einstellungen, 0 = aus). Es zählt nur der neueste Befehl.
+Im Tab Fahrzeuge lassen sich wartende Befehle abbrechen. Verriegeln, Entriegeln, Hupe, Licht und Aufwecken werden nie nachgeholt. Ein Neustart des Dienstes löscht wartende Befehle.</li>
+<li><b>Störungsverlauf</b> (Tab Log): die Ausfälle der letzten 30 Tage mit Beginn, Ende, Dauer und Verfügbarkeit in Prozent.</li>
 <li><b>Sparmodus</b> (Tab Einstellungen): nur alle 5 Minuten abfragen, solange alle Fahrzeuge parken und nicht laden.</li>
 </ul>
+</section>
+
+<!-- ======================================================================= -->
+<section id="abrp">
 <h2>11b. ABRP (A Better Routeplanner)</h2>
 <p>Das Plugin kann – wie die Home-Assistant-Integration – Live-Daten (Ladestand, Laden/Schnellladen, Position, Geschwindigkeit, Außentemperatur,
 km-Stand, Reichweite, Akkuzustand) an <a href="https://abetterrouteplanner.com" target="_blank">ABRP</a> senden. So plant ABRP Routen mit dem echten Ladestand.</p>
@@ -535,10 +545,12 @@ das OTP-Modul sowie geänderte Server, API-Pfade und MQTT-Topics. Kanal „stabi
 <table>
 <tr><th>Problem</th><th>Lösung</th></tr>
 <tr><td>„Nicht angemeldet“</td><td>Tab Anmeldung → Konto wählen → anmelden (siehe Abschnitt 3).</td></tr>
-<tr><td>Keine Werte in Loxone</td><td>Abonnement <code>stellantis/#</code> im MQTT Gateway vorhanden? Beim <b>MQTT Gateway V2</b> (LoxBerry 4) muss es von Hand eingetragen werden (Tab Loxone zeigt den Status). Namen der virtuellen Eingänge exakt wie in der Vorlage (Groß-/Kleinschreibung).</td></tr>
+<tr><td>Keine Werte in Loxone</td><td>Abonnement <code>stellantis/#</code> im MQTT Gateway vorhanden? Beim <b>MQTT Gateway V2</b> (LoxBerry 4) muss es von Hand eingetragen werden (Tab Loxone zeigt den Status). Es reicht auch, nur einzelne Topics anzuhaken, dann kommen nur diese Werte an. Namen der virtuellen Eingänge exakt wie in der Vorlage (Groß-/Kleinschreibung).</td></tr>
 <tr><td>Fernbefehle gehen nicht</td><td>Tab Remote-Befehle: Status der Verbindung prüfen; OTP-Limit (6/Tag) beachten; Log mit Loglevel DEBUG ansehen.</td></tr>
 <tr><td>Straße/Hausnummer fehlt</td><td>„Geocoding testen“: fehlt sie auch in OpenStreetMap, kann sie dort eingetragen werden.</td></tr>
 <tr><td>Fahrten fehlen im Fahrtenbuch</td><td>Fahrtenbuch aktiv? Sehr kurze Fahrten (&lt; 0,3 km) werden ignoriert.</td></tr>
+<tr><td>Etwas fehlt oder ist rot</td><td>Tab Fahrzeuge → <b>Einrichtungs-Check</b> öffnen und den Links folgen.</td></tr>
+<tr><td>Hilfe von anderen</td><td>Tab Log → <b>Diagnosepaket herunterladen</b>: ZIP mit Log und Status ohne persönliche Daten. Vor dem Weitergeben kurz durchsehen.</td></tr>
 <tr><td>Allgemein</td><td>Tab <b>Log</b> ansehen; für Details Loglevel <b>DEBUG</b> setzen.</td></tr>
 </table>
 </section>

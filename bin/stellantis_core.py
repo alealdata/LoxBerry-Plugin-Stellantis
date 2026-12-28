@@ -145,6 +145,9 @@ DEFAULT_CONFIG = {
     "loglevel": "INFO",
     "cmd_key": "",
     "map_key": "",
+    "notify_server_down": True,           # LoxBerry notification (e-mail) when a Stellantis server is offline ...
+    "notify_server_up": True,             # ... and when it works again
+    "notify_server_minutes": 15,          # only for outages lasting at least this long
     "notify_login": True,                 # LoxBerry notification when a login has expired
     "geocode": True,                      # reverse geocoding of the vehicle position
     "geocode_url": "https://nominatim.openstreetmap.org/reverse",
@@ -166,6 +169,7 @@ DEFAULT_CONFIG = {
     "logbook": True,                      # Fahrtenbuch: detect and store trips
     "logbook_interval": 60,               # seconds between position checks while driving (30-600)
     "logbook_stop_minutes": 5,            # a trip ends after this standstill time
+    "defer_minutes": 30,                  # send climate / charging commands later if Stellantis is down (0 = off)
     "eco_poll": False,                    # parked and not charging: poll only every 5 min
     "ha_sync": True,                      # daily check of the Home Assistant integration for new releases
     "ha_sync_channel": "stable",          # stable | beta
@@ -226,7 +230,7 @@ class ServerDown(StellantisError):
     it refuses valid tokens). Nothing is wrong with the login: just wait."""
 
     def __init__(self, server, code="", internet=True):
-        self.server, self.code = server, str(code)
+        self.server, self.code, self.internet = server, str(code), internet
         if not internet:
             text = "Keine Internetverbindung – Stellantis ist nicht erreichbar"
         elif self.code == "401":
@@ -280,6 +284,7 @@ class ServerHealth:
                 e["since"] = int(time.time())
             e["fails"] += 1
             e["last"], e["code"], e["text"] = int(time.time()), err.code, str(err)
+            e["internet"] = err.internet
         return err
 
     def failing(self, acc, server):
@@ -297,7 +302,8 @@ class ServerHealth:
         with self.lock:
             return {k: {"state": self._state(e), "name": SERVER_NAMES[k], "ok": e.get("ok", 0),
                         "since": e.get("since", 0) if e["fails"] else 0, "code": e.get("code", "") if e["fails"] else "",
-                        "text": e.get("text", "") if e["fails"] else ""}
+                        "text": e.get("text", "") if e["fails"] else "",
+                        "internet": not e["fails"] or e.get("internet", True)}
                     for k, e in (self.data.get(acc) or {}).items()}
 
     def offline(self, acc):
@@ -2147,6 +2153,11 @@ def save_rights(data):
 
 CLOUD_COMMANDS = ("charge_schedule_on", "charge_schedule_off", "battery_preheat_on", "battery_preheat_off")   # Leapmotor only
 ALL_COMMANDS = tuple(COMMANDS) + CLOUD_COMMANDS
+# Commands that may be sent some minutes later (after an outage); the newest one per group counts.
+# Never: lock, unlock, horn, lights, wake-up - nobody expects them any more by then.
+DEFERRABLE = {"precond_start": "precond", "precond_stop": "precond", "charge_start": "charge", "charge_stop": "charge",
+              "charge_time": "charge", "charge_limit_on": "limit", "charge_limit_off": "limit"}
+
 COMMAND_LABELS = {
     "wakeup": "Fahrzeug aufwecken", "lock": "Verriegeln", "unlock": "Entriegeln", "horn": "Hupe",
     "lights": "Licht", "charge_start": "Laden starten", "charge_stop": "Laden stoppen",
@@ -2417,14 +2428,17 @@ def mqtt_gateway_info(topic):
         version = int(((g.get("Mqtt") or {}).get("Gatewayversion")) or 1)
     except (TypeError, ValueError):
         version = 1
-    info = {"version": version, "subscription": sub, "ui_url": GATEWAY_UI_URL, "subscribed": None, "entries": []}
+    info = {"version": version, "subscription": sub, "ui_url": GATEWAY_UI_URL, "subscribed": None, "partial": False, "entries": []}
     probe = topic + "/x/battery"
     if version == 2:
         data = read_json(GATEWAY_SUBSCRIPTIONS_JSON, None)
         if isinstance(data, dict):
             subs = data.get("Subscriptions") or []
             ids = [str(s.get("Id") if isinstance(s, dict) else s) for s in subs if s]
-            info["entries"] = [i for i in ids if mqtt_topic_matches(i, probe)]
+            # single topics ticked in the gateway ("stellantis/car/battery") count as well
+            info["entries"] = [i for i in ids if mqtt_topic_matches(i, probe) or i.startswith(topic + "/")]
+            info["partial"] = bool(info["entries"]) and not any(
+                mqtt_topic_matches(i, probe) and mqtt_topic_matches(i, topic + "/daemon/error") for i in ids)
             info["subscribed"] = bool(info["entries"])
     else:
         try:

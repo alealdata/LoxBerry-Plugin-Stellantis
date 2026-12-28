@@ -80,6 +80,7 @@ NUMERIC_VALUES = [
     ("days_before_maintenance", "Tage bis Wartung", False),
     ("updated_lox", "Letzte Aktualisierung (Loxone-Zeit)", False),
     ("online", "Daten aktuell", True),
+    ("data_age_min", "Alter der Daten min (0 = aktuell)", False),
     ("command_code", "Rückgabecode letzter Befehl", False),
 ]
 

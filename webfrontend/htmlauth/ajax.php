@@ -30,6 +30,10 @@ switch ($a) {
         $cfg['mqtt_live_updates'] = $p('mqtt_live_updates') === '1';
         $cfg['battery_values_correction'] = $p('battery_values_correction') === '1';
         $cfg['geocode'] = $p('geocode') === '1';
+        $cfg['notify_server_down'] = $p('notify_server_down') === '1';
+        $cfg['notify_server_up'] = $p('notify_server_up') === '1';
+        $cfg['notify_server_minutes'] = max(0, min(1440, intval($p('notify_server_minutes', 15))));
+        $cfg['defer_minutes'] = max(0, min(120, intval($p('defer_minutes', 30))));
         $cfg['eco_poll'] = $p('eco_poll') === '1';
         $cfg['notify_login'] = $p('notify_login') === '1';
         $gurl = $p('geocode_url', 'https://nominatim.openstreetmap.org/reverse');
@@ -423,8 +427,23 @@ switch ($a) {
     case 'udp-all':
         echo json_encode(st_cli('udp-all'));
         break;
+    case 'setup-check':
+    case 'outages':
+    case 'deferred-clear':
+        echo json_encode(st_cli($a));
+        break;
+    case 'diagnose':                   // support package without personal data (GET, download)
+        $r = st_cli('diagnose');
+        if (empty($r['ok']) || !is_file($r['path'])) {
+            header('Content-Type: text/plain; charset=utf-8');
+            http_response_code(500);
+            echo 'Fehler: ' . (isset($r['error']) ? $r['error'] : 'Diagnosepaket konnte nicht erstellt werden');
+            break;
+        }
+        st_download_file($r['path'], $r['name'], true);
+        break;
     case 'notify-test':
-        echo json_encode(st_cli('notify-test'));
+        echo json_encode(st_cli('notify-test', $p('what') === 'server' ? array('param' => 'server') : array()));
         break;
     case 'state':
         echo json_encode(array('ok' => true, 'state' => st_state(), 'daemon' => st_daemon('status')));

@@ -119,6 +119,7 @@ function st_value_groups() {
             'name' => array('Fahrzeugname', '', 'text'),
             'account' => array('Konto', '', 'text'),
             'online' => array('Daten aktuell', '', 'bool'),
+            'data_age_min' => array('Alter der Daten (0 = aktuell)', 'min', 'num'),
             'updated' => array('Letzte Aktualisierung', '', 'unixtime'),
             'updated_lox' => array('Letzte Aktualisierung (Loxone-Zeit)', 's', 'loxtime'),
             'command_status' => array('Ergebnis letzter Befehl', '', 'text'),

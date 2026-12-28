@@ -356,6 +356,8 @@ class RemoteLink:
 # Daemon
 # ==========================================================================
 LOGIN_NOTIFY_FILE = os.path.join(core.DATADIR, "login_notify.json")
+SERVER_NOTIFY_FILE = os.path.join(core.DATADIR, "server_notify.json")
+SERVER_STABLE = 300                   # s without errors until an outage counts as over
 POLL_HANG = 600                       # s; a poll running longer counts as hanging (watchdog restarts)
 
 
@@ -410,6 +412,13 @@ class Daemon:
         self.empty_status = {}       # vin -> consecutive empty status answers
         self.rights = core.load_rights()   # vin -> remote services covered by the subscription
         self.rights_mtime = 0
+        self.contact = {}            # vin -> time of the last successful status request
+        self.data_age_at = 0
+        self.deferred = {}           # (vin, group) -> command to send after an outage
+        self.outage = core.read_json(SERVER_NOTIFY_FILE, {}) or {}   # current outage: since, text, reported
+        self.outage_ok_at = 0        # first good check after an outage
+        self.outage_thread = None
+        self.outage_retry_at = 0
         self.server_flag = None      # last sent daemon/server_online
         self.server_sig = None
         self.server_send_at = 0
@@ -507,6 +516,94 @@ class Daemon:
                     seen.add(v["vin"])
                     out.append(v)
         self.vehicles = out
+
+    def restore_state(self):
+        """After a restart: vehicles and values of the last run (state.json), so pages, commands and the
+        age of the data also work while Stellantis is down. The next good poll replaces everything."""
+        st = core.read_json(core.STATE_FILE, {}) or {}
+        values, contact = st.get("values") or {}, st.get("contact") or {}
+        if self.vehicles or not isinstance(contact, dict) or not contact:
+            return
+        ids = {a["id"] for a in core.accounts(self.cfg)}
+        lists = {}
+        for v in st.get("vehicles") or []:
+            acc, vin = v.get("account", core.MAIN_ACCOUNT), v.get("vin")
+            if acc in ids and vin and contact.get(vin, 0) > time.time() - 7 * 86400:
+                lists.setdefault(acc, []).append({k: x for k, x in v.items() if k not in ("name", "id")})
+                self.contact[vin] = contact[vin]
+                if isinstance(values.get(vin), dict):
+                    self.values[vin] = values[vin]
+        for acc, lst in lists.items():
+            self.acc_vehicles[acc] = {"list": lst, "ts": 0}        # ts 0: load the list again with the next poll
+        self.rebuild_vehicle_list()
+
+    def update_data_age(self):
+        """Value data_age_min: minutes since the last successful request, 0 while polling is on
+        schedule. Tells Loxone that it is working with old data; online = 0 from 15 min on."""
+        now = time.time()
+        if now < self.data_age_at:
+            return
+        self.data_age_at = now + 30
+        for vin in self.vins():
+            ts = self.contact.get(vin)
+            if not ts or vin not in self.values:
+                continue
+            step = max(self.interval(), getattr(self.get_client(self.vehicle_account(vin)), "min_interval", 0) or 0)
+            age = int(max(0, now - ts))
+            minutes = age // 60 if age > 2 * step + 120 else 0
+            new = {"data_age_min": minutes}
+            if minutes >= 15:
+                new["online"] = 0
+            with self.lock:
+                vals = self.values[vin]
+                changed = {k: x for k, x in new.items() if vals.get(k) != x}
+                vals.update(changed)
+            if changed:
+                self.publish_vehicle(vin, changed)
+                self.write_state()
+
+    # ---------------------------------------------------------------- commands during an outage
+    def not_sent(self, item, vin, cmd, text):
+        """The command did not leave the plugin: keep it for later (climate, charging) or report it."""
+        group = core.DEFERRABLE.get(cmd)
+        try:
+            minutes = max(0, min(120, int(self.cfg.get("defer_minutes", 30))))
+        except (TypeError, ValueError):
+            minutes = 30
+        until = item.get("until") or time.time() + minutes * 60
+        if core.oauth_expired(core.load_tokens(self.vehicle_account(vin))):
+            group = None                                       # needs the user, waiting does not help
+        if not group or not minutes or until <= time.time():
+            if item.get("source") == "autostop" or item.get("autostop"):
+                self.autostop_sent.pop(vin, None)              # charge limit: try again with the next poll
+            self.add_history(vin, cmd, text)
+            return
+        first = not item.get("until")
+        self.deferred[(vin, group)] = {"vin": vin, "cmd": cmd, "param": item.get("param"), "until": until,
+                                       "autostop": item.get("source") == "autostop" or bool(item.get("autostop"))}
+        if first:
+            LOG.info("Befehl %s: %s", cmd, text)
+            self.add_history(vin, cmd, "wartet auf Stellantis – wird bis %s Uhr nachgeholt"
+                             % time.strftime("%H:%M", time.localtime(until)), "wait")
+        else:
+            self.write_state()
+
+    def send_deferred(self):
+        for key, d in list(self.deferred.items()):
+            if time.time() >= d["until"]:
+                self.deferred.pop(key, None)
+                if d["autostop"]:
+                    self.autostop_sent.pop(d["vin"], None)
+                self.add_history(d["vin"], d["cmd"], "nicht gesendet – Stellantis war nicht rechtzeitig erreichbar", "timeout")
+            elif self.link(self.vehicle_account(d["vin"])).connected:
+                self.deferred.pop(key, None)
+                LOG.info("Befehl %s wird nachgeholt", d["cmd"])
+                self.cmd_queue.put(dict(d, source="deferred"))
+
+    def clear_deferred(self):
+        for key, d in list(self.deferred.items()):
+            self.deferred.pop(key, None)
+            self.add_history(d["vin"], d["cmd"], "wartender Befehl abgebrochen")
 
     def vehicle_account(self, vin):
         v = next((x for x in self.vehicles if x["vin"] == vin), None)
@@ -990,6 +1087,8 @@ class Daemon:
         if core.command_allowed((self.current_rights().get(vin) or {}).get("features"), cmd) is False:
             # not blocked (the service list format may vary): just a hint why the car may refuse
             LOG.warning("%s: Befehl %s ist laut Abo nicht freigeschaltet – wird trotzdem gesendet", vin, cmd)
+        if item.get("source") != "deferred":
+            self.deferred.pop((vin, core.DEFERRABLE.get(cmd)), None)       # a newer command replaces a waiting one
         acc_id = self.vehicle_account(vin)
         if clouds.is_cloud_account(core.account(self.cfg, acc_id)):
             self.send_cloud_command(acc_id, vin, cmd, param)
@@ -1002,7 +1101,7 @@ class Daemon:
             link.maintain()                       # may rebuild the connection with a fresh token
         link.ensure()
         if not link.client:
-            self.add_history(vin, cmd, "keine Verbindung zum Stellantis-MQTT (%s)" % (link.status or "unbekannt"))
+            self.not_sent(item, vin, cmd, "keine Verbindung zum Stellantis-MQTT (%s)" % (link.status or "unbekannt"))
             return
         if not link.connected:
             for _ in range(30):
@@ -1010,7 +1109,7 @@ class Daemon:
                     break
                 time.sleep(1)
         if not link.connected or not link.client:
-            self.add_history(vin, cmd, "Stellantis-MQTT nicht verbunden (%s)" % (link.status or "unbekannt"))
+            self.not_sent(item, vin, cmd, "Stellantis-MQTT nicht verbunden (%s)" % (link.status or "unbekannt"))
             return
         tok = core.load_tokens(acc_id)
         vcfg = (self.cfg.get("vehicles") or {}).get(vin, {})
@@ -1032,7 +1131,7 @@ class Daemon:
         if info.rc != 0:
             with self.lock:
                 self.pending.pop(corr, None)
-            self.add_history(vin, cmd, "Senden fehlgeschlagen: %s" % mqtt_error_text(info.rc))
+            self.not_sent(item, vin, cmd, "Senden fehlgeschlagen: %s" % mqtt_error_text(info.rc))
             return
         self.count_command(acc_id, cmd)
         self.add_history(vin, cmd, "gesendet – warte auf Antwort")
@@ -1227,6 +1326,8 @@ class Daemon:
                 vals["name"] = core.vehicle_name(self.cfg, vin)
                 vals["account"] = cl.account.get("name") or acc_id
                 vals["online"] = 1
+                vals["data_age_min"] = 0
+                self.contact[vin] = int(time.time())
                 self.status_raw[vin] = st
                 self.values[vin] = vals
             self.add_address(vin, vals)
@@ -1536,6 +1637,9 @@ class Daemon:
                 # copies: MQTT event threads may change the values while the file is written
                 "values": {vin: dict(vals) for vin, vals in self.values.items()},
                 "history": [dict(h) for h in self.history[:20]],
+                "contact": dict(self.contact),
+                "outage": {k: self.outage[k] for k in ("since", "names") if k in self.outage},
+                "deferred": [{"vin": d["vin"], "cmd": d["cmd"], "until": int(d["until"])} for d in list(self.deferred.values())],
                 "rights": {v["vin"]: core.rights_summary(rights.get(v["vin"])) for v in self.vehicles},
                 "mqtt_gateway": self.gateway_info(),
                 # labels of the per-place outputs for values page / Loxone tab
@@ -1564,6 +1668,7 @@ class Daemon:
         stats = {a: core.HEALTH.stats(a) for a in accs}
         if not any(stats.values()):
             return                                    # nothing requested yet
+        self.notify_servers(stats)
         flag = 0 if any(core.HEALTH.offline(a) for a in accs) else 1
         sig = {a: {k: (v["state"], v["code"]) for k, v in s.items()} for a, s in stats.items()}
         if sig != self.server_sig:
@@ -1571,11 +1676,77 @@ class Daemon:
             self.write_state()
         if flag != self.server_flag or now >= self.server_send_at:
             if flag != self.server_flag and (self.server_flag is not None or not flag):
+                if flag:                              # reconnect at once instead of after the waiting time
+                    for link in self.links.values():
+                        if link.client is None:
+                            link.retry_at = min(link.retry_at, now)
                 LOG.log(logging.INFO if flag else logging.WARNING, "Stellantis-Server %s",
                         "wieder erreichbar" if flag else "gestört oder offline")
             self.server_flag, self.server_send_at = flag, now + 300
             self.publish("daemon/server_online", flag, force=True)
             self.udp_daemon("server_online", flag)
+
+    def notify_servers(self, stats):
+        """LoxBerry notification (and e-mail) for an outage of a Stellantis server and its end. Short
+        interruptions are not reported; the outage is stored, so a daemon restart repeats nothing."""
+        now = time.time()
+        if self.outage_thread is not None and self.outage_thread.is_alive():
+            return
+        failing = [(a, v) for a, s in stats.items() for k, v in s.items() if k != "remote" and v["state"] != "ok"]
+        down = [(a, v) for a, v in failing if v["state"] == "offline" and v["internet"]]
+        o = self.outage
+        if down and not o.get("since"):
+            self.outage = o = {"since": min(v["since"] for _a, v in down), "names": sorted({v["name"] for _a, v in down})}
+            core.write_json(SERVER_NOTIFY_FILE, o)
+            self.write_state()
+        if not o.get("since"):
+            return
+        if failing:
+            self.outage_ok_at = 0
+        elif not self.outage_ok_at:
+            self.outage_ok_at = now
+        try:
+            delay = max(0, min(1440, int(self.cfg.get("notify_server_minutes", 15)))) * 60
+        except (TypeError, ValueError):
+            delay = 900
+        clock = lambda t: time.strftime("%d.%m.%Y %H:%M", time.localtime(t))  # noqa: E731
+        if down and not o.get("reported") and now - o["since"] >= delay and now >= self.outage_retry_at:
+            names = sorted({"%s%s" % (v["name"], " HTTP " + v["code"] if v["code"].isdigit() else "") for _a, v in down})
+            text = ("Stellantis Vehicles: Stellantis ist offline seit %s Uhr (%s). Fahrzeugdaten und Remote-Befehle können "
+                    "ausfallen. Bitte nicht neu anmelden, das Plugin macht von selbst weiter." % (clock(o["since"]), ", ".join(names)))
+            self._send_outage(text if self.cfg.get("notify_server_down", True) else None, True, dict(o, reported=int(now)))
+        elif self.outage_ok_at and now - self.outage_ok_at >= SERVER_STABLE and now >= self.outage_retry_at:
+            end = self.outage_ok_at
+            if not o.get("logged"):
+                import outages
+                outages.add(o["since"], end, o.get("names") or [])
+                o["logged"] = True
+            text = None
+            if o.get("reported") and self.cfg.get("notify_server_up", True):
+                m = max(1, int((end - o["since"]) // 60))
+                text = "Stellantis Vehicles: Stellantis ist wieder verfügbar seit %s Uhr (Ausfall: %s)." % (
+                    clock(end), "%d min" % m if m < 60 else "%d h %02d min" % (m // 60, m % 60))
+            self._send_outage(text, False, {}, clear=bool(o.get("reported")))
+
+    def _send_outage(self, text, error, new, clear=False):
+        """In its own thread (sending an e-mail takes a while); a failed attempt is repeated after 10 min."""
+        self.outage_retry_at = time.time() + 600
+
+        def work():
+            try:
+                if text or clear:
+                    import notify
+                    notify.clear("server")            # keep only the latest message in the LoxBerry menu
+                    if text:
+                        notify.send(text, error=error, name="server")
+                        LOG.info("LoxBerry-Benachrichtigung gesendet: %s", text)
+                core.write_json(SERVER_NOTIFY_FILE, new)
+                self.outage, self.outage_ok_at, self.outage_retry_at = new, 0, 0
+            except Exception as e:  # noqa: BLE001
+                LOG.warning("LoxBerry-Benachrichtigung: %s", e)
+
+        self.outage_thread = threading.Thread(target=work, name="notify-server", daemon=True)
+        self.outage_thread.start()
 
     def _auto_backup(self):
         try:
@@ -1610,6 +1781,8 @@ class Daemon:
                 continue
             if item.get("cmd") == "login_test":
                 self.login_test()
+            elif item.get("cmd") == "deferred_clear":
+                self.clear_deferred()
             else:
                 self.cmd_queue.put(item)
 
@@ -1774,6 +1947,12 @@ class Daemon:
             self.stop.wait(5)
             waited += 5
         self.reload_config_if_changed()
+        try:
+            import outages
+            outages.start_recording()
+            self.restore_state()
+        except Exception as e:  # noqa: BLE001
+            LOG.warning("Letzter Stand nicht übernommen: %s", e)
         try:                                  # chosen plugin logo (the installer re-creates the icons on upgrade)
             import logo
             if logo.ensure_applied(self.cfg):
@@ -1785,7 +1964,7 @@ class Daemon:
         while not self.stop.is_set():
             self.heartbeat()
             # every step is guarded: one failing part must never end the daemon
-            for step in (self.reload_config_if_changed, self.process_spool, self.check_login, self.check_servers):
+            for step in (self.reload_config_if_changed, self.process_spool, self.check_login, self.check_servers, self.update_data_age):
                 if step == self.reload_config_if_changed and self.polling():
                     continue                     # new settings right after the running poll
                 try:
@@ -1803,6 +1982,7 @@ class Daemon:
                 self.remote_check_at = time.time() + 5
                 try:
                     self.remote_tick()
+                    self.send_deferred()
                     self.expire_pending()
                 except Exception as e:  # noqa: BLE001
                     LOG.exception("Remote: %s", e)
@@ -2133,6 +2313,24 @@ def main():
                  "mqtt_token": bool((tok.get("mqtt") or {}).get("refresh_token")),
                  "otp_used_24h": core.otp_usage(tok)["used"], "otp": core.otp_usage(tok),
                  "mqtt_refresh_expires": (tok.get("mqtt") or {}).get("refresh_expires_at")})
+        if a.action == "setup-check":
+            import setupcheck
+            out(setupcheck.check(cfg))
+        if a.action == "diagnose":
+            import diagnose
+            out(diagnose.create(cfg))
+        if a.action == "outages":
+            import outages
+            out(outages.report((core.read_json(core.STATE_FILE, {}) or {}).get("outage")))
+        if a.action == "deferred-clear":
+            core.write_json(os.path.join(core.SPOOL_DIR, "%d_clear.json" % (time.time() * 1000)),
+                            {"cmd": "deferred_clear", "ts": core.now_ts()})
+            out({"ok": True})
+        if a.action == "notify-test" and a.param == "server":
+            import notify
+            notify.send("Stellantis Vehicles: Test – so meldet sich das Plugin, wenn Stellantis offline oder wieder "
+                        "verfügbar ist.", error=False, name="test")
+            out({"ok": True})
         if a.action == "notify-test":
             core.write_json(os.path.join(core.SPOOL_DIR, "%d_test.json" % (time.time() * 1000)),
                             {"cmd": "login_test", "ts": core.now_ts()})

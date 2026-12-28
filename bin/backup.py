@@ -29,7 +29,7 @@ CONFIG_FILES = ("stellantis.json", "mqtt_subscriptions.cfg")
 # data files of a full backup (patterns relative to DATADIR)
 DATA_PATTERNS = (r"tokens(_[a-z0-9]+)?\.json", r"otp(_[a-z0-9]+)?\.pickle", r"credentials(_[a-z0-9]+)?\.json",
                  r"places_learn\.json", r"geocode\.json", r"ha_sync/(configs|status|overrides)\.json",
-                 r"logbook\.jsonl", r"logbook_points/\d{4}-\d{2}\.jsonl", r"charges\.jsonl")
+                 r"logbook\.jsonl", r"logbook_points/\d{4}-\d{2}\.jsonl", r"charges\.jsonl", r"outages\.json")
 SECRET_PATTERNS = (r"tokens", r"otp", r"credentials")
 # data without secrets that also belongs into the (daily) settings backup
 PUBLIC_PATTERNS = (r"logbook\.jsonl", r"logbook_points/\d{4}-\d{2}\.jsonl", r"charges\.jsonl")
