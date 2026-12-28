@@ -30,6 +30,7 @@ switch ($a) {
         $cfg['mqtt_live_updates'] = $p('mqtt_live_updates') === '1';
         $cfg['battery_values_correction'] = $p('battery_values_correction') === '1';
         $cfg['geocode'] = $p('geocode') === '1';
+        $cfg['eco_poll'] = $p('eco_poll') === '1';
         $cfg['notify_login'] = $p('notify_login') === '1';
         $gurl = $p('geocode_url', 'https://nominatim.openstreetmap.org/reverse');
         $cfg['geocode_url'] = preg_match('#^https?://#i', $gurl) ? $gurl : 'https://nominatim.openstreetmap.org/reverse';

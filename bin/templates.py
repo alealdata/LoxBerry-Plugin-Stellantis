@@ -164,6 +164,7 @@ def udp_values(values):
 
 
 LOGIN_TITLE = "Stellantis Anmeldung abgelaufen"
+SERVER_TITLE = "Stellantis Server online"
 YESNO_UNIT = "<v>"   # display format of the yes/no (0/1) UDP inputs in Loxone Config
 
 
@@ -229,6 +230,7 @@ def build(kind, cfg, vins, lbhost="loxberry", lbip="", folder="stellantis", all_
     if kind == "udp":
         checks = [(T(v, t), udp_line(topic, ids[v], k, "\\v"), d) for v in vins for k, t, d in numeric]
         checks.append((LOGIN_TITLE, udp_line(topic, "daemon", "login_expired", "\\v"), True))
+        checks.append((SERVER_TITLE, udp_line(topic, "daemon", "server_online", "\\v"), True))
         return ("VIU_Stellantis_UDP_%s.xml" % suffix, "application/xml",
                 _udp_input("Stellantis UDP", cfg.get("udp_port", 7050), checks))
 
@@ -236,6 +238,7 @@ def build(kind, cfg, vins, lbhost="loxberry", lbip="", folder="stellantis", all_
         checks = [(T(v, t), "MQTT:\\i%s/%s/%s=\\i\\v" % (topic, ids[v], k), d)
                   for v in vins for k, t, d in numeric]
         checks.append((LOGIN_TITLE, "MQTT:\\i%s/daemon/login_expired=\\i\\v" % topic, True))
+        checks.append((SERVER_TITLE, "MQTT:\\i%s/daemon/server_online=\\i\\v" % topic, True))
         return ("VIU_Stellantis_MQTT_%s.xml" % suffix, "application/xml",
                 _udp_input("Stellantis MQTT", cfg.get("mqtt_udp_port", 11883), checks))
 
@@ -254,6 +257,8 @@ def build(kind, cfg, vins, lbhost="loxberry", lbip="", folder="stellantis", all_
         out.append("# Daemon (ohne VIN)")
         out += ["%s_daemon_online\tDaemon läuft" % topic, "%s_daemon_remote_connected\tRemote verbunden" % topic,
                 "%s_daemon_login_expired\t%s (0/1)" % (topic, LOGIN_TITLE),
+                "%s_daemon_server_online\t%s (0/1)" % (topic, SERVER_TITLE),
+                "%s_daemon_commands_24h\tRemote-Befehle in 24 h" % topic,
                 "%s_daemon_error\tFehlertext (Texteingang)" % topic,
                 "%s_daemon_remote_status\tRemote-Status (Texteingang)" % topic]
         return ("Stellantis_MQTT_Virtuelle_Eingaenge_%s.txt" % suffix, "text/plain; charset=utf-8",

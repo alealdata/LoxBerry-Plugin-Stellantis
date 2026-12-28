@@ -75,7 +75,7 @@ function st_veh_legend($vehIds, $useNames, $short = false) {
 .rg.ok{background:#e8f5e9;color:#2e7d32}.rg.no{background:#ffebee;color:#c62828;text-decoration:line-through}.rg.unk{background:#eceff1;color:#607d8b}
 .st-btn.st-noabo{opacity:.45;border-style:dashed}
 .st-btn:hover{background:#6dac20;color:#fff}
-.st-ok{color:#2e7d32}.st-err{color:#c62828}.st-muted{color:#777;font-size:12px}
+.st-ok{color:#2e7d32}.st-warn{color:#b26a00}.st-err{color:#c62828}.st-muted{color:#777;font-size:12px}
 .st-msg{margin:8px 0;padding:8px;border-radius:4px;display:none}
 .st-msg.ok{display:block;background:#e8f5e9}.st-msg.err{display:block;background:#ffebee}
 pre.st-log{max-height:520px;overflow:auto;background:#222;color:#ddd;padding:8px;font-size:12px}
@@ -147,6 +147,9 @@ function res(r, okText) { if (r.ok) showMsg(true, okText || 'OK'); else showMsg(
 <input type="number" name="poll_interval" min="30" max="3600" value="<?=h($cfg['poll_interval'] ?? 60)?>">
 <label>Max. Anfragen an Stellantis pro Konto und Tag (300–20000)</label>
 <input type="number" name="api_daily_budget" min="300" max="20000" value="<?=h($cfg['api_daily_budget'] ?? 3000)?>">
+<label><input type="checkbox" name="eco_poll" value="1" data-role="none" <?=!empty($cfg['eco_poll']) ? 'checked' : ''?>> <b>Sparmodus</b> – nur alle 5 Minuten abfragen, solange alle Fahrzeuge parken und nicht laden</label>
+<p class="st-muted">Spart bei 60 s Intervall bis zu 80 % der Abfragen. Mit Remote-Befehlen und Live-Events merkt das Plugin den Fahrtbeginn trotzdem sofort,
+sonst bis zu 5 Minuten später (auch im Fahrtenbuch).</p>
 <p class="st-muted">Stellantis begrenzt die Anfragen pro Tag und pro Sekunde (bei Überschreitung „HTTP 429“ und Sperre).
 Das Plugin hält mindestens 1 s Abstand zwischen Anfragen, verlängert das Abfrageintervall automatisch, damit dieses Tageslimit
 nicht überschritten wird, und pausiert bei einer 429-Antwort so lange, wie Stellantis vorgibt.
@@ -1146,7 +1149,20 @@ mit einem SMS-Code und der PIN deiner Marken-App (4-stellige App-PIN) als „Ger
 <tr><td>MQTT-Token</td><td><?=!empty($info['mqtt_token']) ? '<span class="st-ok">vorhanden</span>' . (!empty($info['mqtt_refresh_expires']) ? ' (Refresh bis ' . date('d.m.Y H:i', $info['mqtt_refresh_expires']) . ')' : '') : 'nein'?></td></tr>
 <tr><td>Remote-Befehle</td><td><?=!empty($cfg['remote_commands']) ? '<span class="st-ok">aktiv</span> <button class="st-btn" onclick="setRemote(0)">deaktivieren</button>' : 'inaktiv' . (!empty($info['otp_activated']) ? ' <button class="st-btn" onclick="setRemote(1)">aktivieren</button>' : '')?></td></tr>
 <tr><td>Verbindung</td><td><?=!empty($state['remote_connected']) ? '<span class="st-ok">verbunden</span>' : '<span class="st-err">' . h(!empty($state['remote_status']) ? $state['remote_status'] : 'getrennt') . '</span>'?></td></tr>
-<tr><td>OTP-Codes (24 h)</td><td><?=h($info['otp_used_24h'] ?? 0)?> von 6 verbraucht</td></tr>
+<?php $otp_ = $info['otp'] ?? array('used' => 0, 'max' => 6, 'free_at' => 0); $lim_ = $accSt['limits'] ?? null;
+foreach (($accSt['servers'] ?? array()) as $sv_): ?>
+<tr><td><?=h($sv_['name'])?></td><td><?=$sv_['state'] === 'ok' ? '<span class="st-ok">online</span>'
+    : '<span class="' . ($sv_['state'] === 'offline' ? 'st-err' : 'st-warn') . '">' . ($sv_['state'] === 'offline' ? ($sv_['code'] === '401' ? 'lehnt ab' : 'offline') : 'gestört')
+      . ' seit ' . date('d.m. H:i', $sv_['since']) . ($sv_['code'] !== '' ? ' (' . h(ctype_digit($sv_['code']) ? 'HTTP ' . $sv_['code'] : $sv_['code']) . ')' : '') . '</span>'?></td></tr>
+<?php endforeach; ?>
+<tr><td>OTP-Codes (24 h)</td><td><span class="<?=$otp_['used'] >= $otp_['max'] ? 'st-err' : ''?>"><b><?=h($otp_['used'])?></b> von <?=h($otp_['max'])?> verbraucht</span><?=!empty($otp_['free_at']) ? ', nächster frei ab ' . date('d.m. H:i', $otp_['free_at']) : ''?></td></tr>
+<?php if ($lim_): $names_ = array(); foreach (($state['vehicles'] ?? array()) as $v_) $names_[$v_['vin']] = $v_['name'] ?? $v_['vin']; ?>
+<tr><td>Remote-Befehle (24 h)</td><td><b><?=h($lim_['commands_24h'])?></b> gesendet <span class="st-muted">(Stellantis nennt dafür kein festes Limit)</span></td></tr>
+<?php foreach (($lim_['wakeups'] ?? array()) as $vin_ => $w_): ?>
+<tr><td>Aufwecken<?=count($lim_['wakeups']) > 1 ? ' ' . h($names_[$vin_] ?? $vin_) : ''?></td><td><span class="<?=$w_['used'] >= $lim_['wakeup_max'] ? 'st-err' : ''?>"><b><?=h($w_['used'])?></b> von <?=h($lim_['wakeup_max'])?> in <?=h($lim_['wakeup_minutes'])?> min</span><?=!empty($w_['free_at']) ? ', wieder möglich ab ' . date('H:i', $w_['free_at']) : ''?></td></tr>
+<?php endforeach; ?>
+<tr><td>Abfragen (24 h)</td><td><b><?=h($accSt['api']['requests_24h'] ?? 0)?></b> von <?=h($lim_['requests_max'])?> <span class="st-muted">(eigene Obergrenze, Tab Einstellungen)</span></td></tr>
+<?php endif; ?>
 </table>
 </div>
 <?php $accRights = array();
@@ -1277,7 +1293,7 @@ $doc = st_value_labels(isset($state['place_outputs']) ? $state['place_outputs'] 
 foreach ($doc as $k => $d) echo '<tr><td><code>' . h($k) . '</code></td><td>' . h($d) . '</td></tr>';
 ?>
 </table>
-<p class="st-muted">Zusätzlich: <code><?=h($topic)?>/daemon/online</code>, <code>…/daemon/error</code>, <code>…/daemon/login_expired</code> (1 = Anmeldung abgelaufen), <code>…/daemon/remote_connected</code>.</p>
+<p class="st-muted">Zusätzlich: <code><?=h($topic)?>/daemon/online</code>, <code>…/daemon/error</code>, <code>…/daemon/login_expired</code> (1 = Anmeldung abgelaufen), <code>…/daemon/server_online</code> (0 = Stellantis-Server gestört), <code>…/daemon/commands_24h</code>, <code>…/daemon/remote_connected</code>.</p>
 </div>
 <div class="st-card">
 <h3>Loxone-Vorlagen (Templates)</h3>
@@ -1823,13 +1839,45 @@ function histToggle() {
     try { localStorage.setItem('st_hist_open', histOpen ? '1' : '0'); } catch (e) {}
     if (lastR) render(lastR);
 }
+function hm(t) {      // time of today, otherwise with date
+    var d = new Date(t * 1000), x = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+    return d.toDateString() === new Date().toDateString() ? x : ('0' + d.getDate()).slice(-2) + '.' + ('0' + (d.getMonth() + 1)).slice(-2) + '. ' + x;
+}
+function serverLine(s) {      // state of the Stellantis servers, per account
+    var e = function (t) { return $('<i>').text(t).html(); }, many = (s.accounts || []).length > 1;
+    var out = (s.accounts || []).map(function (a) {
+        var sv = a.servers || {}, k = Object.keys(sv), bad = k.filter(function (x) { return sv[x].state !== 'ok'; });
+        if (!k.length) return '';
+        var t = !bad.length ? '<span class="st-ok">online</span>' : bad.map(function (x) {
+            var v = sv[x], off = v.state === 'offline', c = /^\d+$/.test(v.code) ? 'HTTP ' + v.code : v.code;
+            return '<span class="' + (off ? 'st-err' : 'st-warn') + '">' + e(v.name) + ' ' + (off ? (v.code == 401 ? 'lehnt ab' : 'offline') : 'gestört') +
+                   ' seit ' + hm(v.since) + (c ? ' (' + e(c) + ')' : '') + '</span>';
+        }).join(', ');
+        return (many ? e(a.name) + ': ' : '') + t;
+    }).filter(Boolean);
+    return out.length ? '<br>Stellantis-Server: ' + out.join(' · ') : '';
+}
+function limitLine(s) {       // used / allowed in the last 24 h, per account
+    var many = (s.accounts || []).length > 1;
+    return (s.accounts || []).map(function (a) {
+        var l = a.limits, used = (a.api || {}).requests_24h || 0;
+        if (!l) return '';
+        var n = function (u, m) { return '<span class="' + (u >= m ? 'st-err' : u >= m * .8 ? 'st-warn' : '') + '"><b>' + u + '</b>/' + m + '</span>'; };
+        var w = Object.keys(l.wakeups || {}).map(function (v) { return l.wakeups[v]; }).sort(function (x, y) { return y.used - x.used; })[0];
+        var p = ['Remote-Befehle <b>' + l.commands_24h + '</b>'];
+        if (w) p.push('Aufwecken ' + n(w.used, l.wakeup_max) + ' in ' + l.wakeup_minutes + ' min');
+        if (l.otp) p.push('OTP-Codes ' + n(l.otp.used, l.otp.max) + (l.otp.free_at ? ' (nächster ab ' + hm(l.otp.free_at) + ')' : ''));
+        p.push('Abfragen ' + n(used, l.requests_max));
+        return '<br>Verbrauch 24 h' + (many ? ' ' + $('<i>').text(a.name).html() : '') + ': ' + p.join(' · ');
+    }).join('');
+}
 function render(r) {
     lastR = r;
     var s = r.state || {}, h = '';
     h += '<div class="st-card">Daemon: <b>' + r.daemon + '</b> · LoxBerry-MQTT: ' + (s.mqtt_enabled === false ? 'deaktiviert' : (s.local_mqtt ? '<span class="st-ok">verbunden</span>' : '<span class="st-err">getrennt</span>')) +
          ' · Remote: ' + (s.remote_enabled ? (s.remote_connected ? '<span class="st-ok">verbunden</span>' : '<span class="st-err">' + $('<i>').text(s.remote_status || 'getrennt').html() + '</span>') : 'inaktiv') +
          ' · Stand: ' + fmtTs(s.ts) +
-         ' · Intervall ' + (s.poll_interval_effective || '?') + ' s · Anfragen 24 h: ' + (s.accounts || []).map(function (a) { return (a.api || {}).requests_24h || 0; }).reduce(function (x, y) { return x + y; }, 0) +
+         ' · Intervall ' + (s.poll_interval_effective || '?') + ' s' + serverLine(s) + limitLine(s) +
          (s.error ? '<br><span class="st-err">' + $('<i>').text(s.error).html() + '</span>' : '') +
          (s.mqtt_gateway && s.mqtt_gateway.version == 2 && s.mqtt_gateway.subscribed === false
             ? '<br><span class="st-err">MQTT Gateway V2: Abonnement <code>' + $('<i>').text(s.mqtt_gateway.subscription).html() +

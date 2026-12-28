@@ -183,7 +183,7 @@ function renderTabs() {
 function renderStatus() {
     var st = S.state, el = document.getElementById('status'), v = vals(CUR), ok = S.daemon === 'running' && !st.error;
     var cls = !ok ? 'err' : (v.online === 0 ? 'warn' : 'ok');
-    el.innerHTML = '<span class="dot ' + cls + '"></span>' + (S.daemon !== 'running' ? 'Daemon gestoppt' : st.error ? esc(st.error).slice(0, 60) : 'aktualisiert ' + ago(v.updated || st.ts));
+    el.innerHTML = '<span class="dot ' + cls + '"></span>' + (S.daemon !== 'running' ? 'Daemon gestoppt' : st.error ? esc(st.error.split(' – ')[0].slice(0, 90)) : 'aktualisiert ' + ago(v.updated || st.ts));
     el.title = st.error || '';
     // rejected login: the daemon stops polling until the user logs in again -> say so clearly
     var exp = (st.accounts || []).filter(function (a) { return /^Anmeldung abgelaufen/.test(a.error || ''); });

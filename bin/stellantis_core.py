@@ -166,6 +166,7 @@ DEFAULT_CONFIG = {
     "logbook": True,                      # Fahrtenbuch: detect and store trips
     "logbook_interval": 60,               # seconds between position checks while driving (30-600)
     "logbook_stop_minutes": 5,            # a trip ends after this standstill time
+    "eco_poll": False,                    # parked and not charging: poll only every 5 min
     "ha_sync": True,                      # daily check of the Home Assistant integration for new releases
     "ha_sync_channel": "stable",          # stable | beta
     "backup_target": "",                  # extra daily backup into this folder (PC/NAS share, USB); "" = off
@@ -209,8 +210,101 @@ class RateLimited(StellantisError):
 class OtpLimitError(StellantisError):
     """Daily OTP budget used up (Stellantis allows about 6 OTP codes per 24 h)."""
 
+    def __init__(self, msg, until=0):
+        super().__init__(msg)
+        self.until = until
+
 
 OTP_DAILY_LIMIT = 6
+WAKEUP_LIMIT, WAKEUP_WINDOW = 6, 1200     # like HA: max. 6 wake-ups per 20 min and vehicle
+
+SERVER_NAMES = {"login": "Anmeldeserver", "api": "Fahrzeugserver", "remote": "Server für Remote-Befehle"}
+
+
+class ServerDown(StellantisError):
+    """A Stellantis server does not work right now (HTTP 5xx, no connection, or the gateway in front of
+    it refuses valid tokens). Nothing is wrong with the login: just wait."""
+
+    def __init__(self, server, code="", internet=True):
+        self.server, self.code = server, str(code)
+        if not internet:
+            text = "Keine Internetverbindung – Stellantis ist nicht erreichbar"
+        elif self.code == "401":
+            text = "%s von Stellantis lehnt gerade gültige Zugänge ab (HTTP 401)" % SERVER_NAMES[server]
+        else:
+            text = "%s von Stellantis nicht erreichbar (%s)" % (
+                SERVER_NAMES[server], "HTTP " + self.code if self.code.isdigit() else self.code or "keine Antwort")
+        super().__init__(text + " – neuer Versuch folgt automatisch")
+
+
+def internet_ok():
+    """Is the LoxBerry online at all? Plain TCP connection to two public DNS servers, no data is sent."""
+    import socket
+    for ip in ("1.1.1.1", "9.9.9.9"):
+        try:
+            socket.create_connection((ip, 443), 3).close()
+            return True
+        except OSError:
+            continue
+    return False
+
+
+def answer_text(r, n=200):
+    """Error answer for messages and log; error pages (HTML) are reduced to their title."""
+    t = (r.text or "").strip()
+    if t[:1] == "<":
+        m = re.search(r"<title>\s*(.*?)\s*</title>", t, re.I | re.S)
+        t = m.group(1) if m else ""
+    return " ".join(t.split())[:n]
+
+
+class ServerHealth:
+    """Result of the latest requests per account and server. One failure = "unstable", several in a
+    row = "offline"; the first success = "ok" again."""
+
+    OFFLINE_FAILS, OFFLINE_SECONDS = 3, 120
+
+    def __init__(self):
+        import threading
+        self.lock = threading.Lock()
+        self.data = {}
+
+    def ok(self, acc, server):
+        with self.lock:
+            self.data.setdefault(acc, {})[server] = {"ok": int(time.time()), "fails": 0}
+
+    def fail(self, acc, err):
+        with self.lock:
+            e = self.data.setdefault(acc, {}).setdefault(err.server, {"ok": 0, "fails": 0})
+            if not e["fails"]:
+                e["since"] = int(time.time())
+            e["fails"] += 1
+            e["last"], e["code"], e["text"] = int(time.time()), err.code, str(err)
+        return err
+
+    def failing(self, acc, server):
+        with self.lock:
+            return bool(((self.data.get(acc) or {}).get(server) or {}).get("fails"))
+
+    def _state(self, e):
+        if not e["fails"]:
+            return "ok"
+        lasting = e["fails"] >= 2 and e["last"] - e["since"] >= self.OFFLINE_SECONDS
+        return "offline" if e["fails"] >= self.OFFLINE_FAILS or lasting else "unstable"
+
+    def stats(self, acc):
+        """{server: {"state", "since", "code", "text", "name"}} for the web pages."""
+        with self.lock:
+            return {k: {"state": self._state(e), "name": SERVER_NAMES[k], "ok": e.get("ok", 0),
+                        "since": e.get("since", 0) if e["fails"] else 0, "code": e.get("code", "") if e["fails"] else "",
+                        "text": e.get("text", "") if e["fails"] else ""}
+                    for k, e in (self.data.get(acc) or {}).items()}
+
+    def offline(self, acc):
+        return any(v["state"] == "offline" for k, v in self.stats(acc).items() if k != "remote")
+
+
+HEALTH = ServerHealth()
 
 
 # --------------------------------------------------------------------------
@@ -581,6 +675,68 @@ class RateGuard:
 RATE = RateGuard()
 
 
+class CommandCounter:
+    """Remote commands sent in the last 24 h (per account) and wake-ups (per vehicle). Kept in DATADIR,
+    so the numbers survive a restart; written only when a command is sent."""
+
+    def __init__(self):
+        import threading
+        self.lock = threading.Lock()
+        self.file = os.path.join(DATADIR, "command_count.json")
+        d = read_json(self.file, {})
+        d = d if isinstance(d, dict) else {}
+        self.sent = d.get("sent") or {}          # account id -> [[time, command], ...]
+        self.wakes = d.get("wakeups") or {}      # vin -> [time, ...]
+
+    def _save(self):
+        try:
+            ensure_dirs()
+            write_json(self.file, {"sent": self.sent, "wakeups": self.wakes})
+        except Exception as e:  # noqa: BLE001
+            LOG.warning("Befehlszähler: %s", e)
+
+    def add(self, acc, cmd):
+        with self.lock:
+            old = time.time() - 86400
+            self.sent[acc] = [x for x in self.sent.get(acc, []) if x[0] > old] + [[now_ts(), cmd]]
+            self._save()
+
+    def _wakes(self, vin):
+        return [t for t in self.wakes.get(vin, []) if t > time.time() - WAKEUP_WINDOW]
+
+    def wakeup(self, vin):
+        """Count a wake-up; returns 0 or, if the limit is reached, the time of the next free one."""
+        with self.lock:
+            ts = self._wakes(vin)
+            if len(ts) >= WAKEUP_LIMIT:
+                return min(ts) + WAKEUP_WINDOW
+            self.wakes[vin] = ts + [now_ts()]
+            self._save()
+            return 0
+
+    def stats(self, acc, vins=()):
+        with self.lock:
+            sent = [x for x in self.sent.get(acc, []) if x[0] > time.time() - 86400]
+            by = {}
+            for _t, c in sent:
+                by[c] = by.get(c, 0) + 1
+            wakes = {}
+            for v in vins:
+                ts = self._wakes(v)
+                wakes[v] = {"used": len(ts), "free_at": min(ts) + WAKEUP_WINDOW if len(ts) >= WAKEUP_LIMIT else 0}
+            return {"commands_24h": len(sent), "commands": by, "wakeups": wakes, "wakeup_max": WAKEUP_LIMIT,
+                    "wakeup_minutes": WAKEUP_WINDOW // 60}
+
+
+CMD_COUNT = CommandCounter()
+
+
+def otp_usage(tok):
+    used = [t for t in tok.get("otp_used", []) if t > now_ts() - 86400]
+    return {"used": len(used), "max": OTP_DAILY_LIMIT,
+            "free_at": min(used) + 86400 if len(used) >= OTP_DAILY_LIMIT else 0}
+
+
 # --------------------------------------------------------------------------
 # OAuth / REST client
 # --------------------------------------------------------------------------
@@ -623,6 +779,42 @@ class StellantisClient:
     def session(self, value):
         self._session = value
 
+    # ---- server status ----------------------------------------------------
+    def _send(self, server, func, *args, **kw):
+        """One HTTP request; no connection / no answer / HTTP 5xx page -> ServerDown, noted in HEALTH."""
+        try:
+            r = func(*args, **kw)
+        except OSError as e:                         # requests' exceptions are OSErrors
+            what = "keine Antwort" if "timed out" in str(e).lower() else "keine Verbindung"
+            LOG.debug("%s: %s", SERVER_NAMES[server], e)
+            raise HEALTH.fail(self.acc_id, ServerDown(server, what, internet_ok()))
+        if r.status_code >= 500 and (server != "api" or not self._error_code(r)):
+            RATE.after(self.acc_id, r)
+            raise HEALTH.fail(self.acc_id, ServerDown(server, r.status_code))
+        return r
+
+    @staticmethod
+    def _error_code(r):
+        """Error code of the application itself (JSON); None for error pages of a broken server."""
+        try:
+            data = r.json()
+        except ValueError:
+            return None
+        return (data.get("code") or data.get("error")) if isinstance(data, dict) else None
+
+    def login_server_up(self):
+        """Harmless check without any login data: a working server answers HTTP 405, a broken one 5xx."""
+        try:
+            r = self.session.request("GET", self.app["oauth_url"] + "/am/oauth2/access_token", timeout=15)
+        except OSError:
+            HEALTH.fail(self.acc_id, ServerDown("login", "keine Verbindung", internet_ok()))
+            return False
+        if r.status_code >= 500:
+            HEALTH.fail(self.acc_id, ServerDown("login", r.status_code))
+            return False
+        HEALTH.ok(self.acc_id, "login")
+        return True
+
     # ---- OAuth ------------------------------------------------------------
     @property
     def redirect_uri(self):
@@ -649,10 +841,11 @@ class StellantisClient:
         if params.get("grant_type") == "authorization_code":
             # code exchange as form body (RFC 6749 4.1.3): as query string Stellantis answers
             # invalid_grant even for a fresh code (MyOpel, HA PR #731 / release 2026.12.1)
-            r = self.session.post(url, data=params, headers=headers, timeout=30)
+            r = self._send("login", self.session.post, url, data=params, headers=headers, timeout=30)
         else:
-            r = self.session.post(url, params=params, headers=headers, timeout=30)
+            r = self._send("login", self.session.post, url, params=params, headers=headers, timeout=30)
         RATE.after(self.acc_id, r)
+        HEALTH.ok(self.acc_id, "login")
         try:
             data = r.json()
         except ValueError:
@@ -660,7 +853,7 @@ class StellantisClient:
         if r.status_code == 400 and data.get("error") == "invalid_grant":
             raise AuthError("Anmeldung abgelaufen (invalid_grant) – bitte neu anmelden")
         if r.status_code != 200 or "access_token" not in data:
-            raise StellantisError("Token-Anfrage fehlgeschlagen: HTTP %s %s" % (r.status_code, r.text[:300]))
+            raise StellantisError("Token-Anfrage fehlgeschlagen: HTTP %s %s" % (r.status_code, answer_text(r)))
         return data
 
     @staticmethod
@@ -697,6 +890,10 @@ class StellantisClient:
         oauth = tok["oauth"]
         if oauth.get("expired"):
             raise AuthError(AUTH_EXPIRED_TEXT)
+        if HEALTH.failing(self.acc_id, "login") and not self.login_server_up():
+            # known outage: do not send the refresh token at all (a lost answer would use it up)
+            e = HEALTH.stats(self.acc_id)["login"]
+            raise ServerDown("login", e["code"], "Internetverbindung" not in e["text"])
         LOG.info("OAuth-Token wird erneuert")
         try:
             data = self._token_request({"grant_type": "refresh_token", "refresh_token": oauth["refresh_token"]})
@@ -738,17 +935,18 @@ class StellantisClient:
         if params:
             q.update(params)
         RATE.before(self.acc_id)                     # spacing + pause after HTTP 429
-        r = self.session.request(method, url, params=q, json=json_body,
-                                 headers=self._headers(token, extra_headers), timeout=30)
+        r = self._send("api", self.session.request, method, url, params=q, json=json_body,
+                       headers=self._headers(token, extra_headers), timeout=30)
         RATE.after(self.acc_id, r)                   # counts the request, raises RateLimited on 429
         if r.status_code == 401 and _retry:
             if not self._really_denied(token):
-                raise StellantisError("Stellantis lehnt die Abfrage gerade ab (HTTP 401), der Zugang ist aber noch "
-                                      "gültig – neuer Versuch folgt")
+                raise HEALTH.fail(self.acc_id, ServerDown("api", 401))
             self.access_token(force_refresh=True)
             return self.api(method, url, params, json_body, extra_headers, _retry=False)
         if r.status_code < 400:
             self._denied = None
+        if r.status_code != 401:
+            HEALTH.ok(self.acc_id, "api")
         try:
             data = r.json() if r.content else {}
         except ValueError:
@@ -762,7 +960,7 @@ class StellantisClient:
             raise AuthError("invalid_grant")
         if r.status_code >= 400:
             raise StellantisError("API %s %s -> HTTP %s %s" % (method, url.replace(API_BASE_URL, ""),
-                                                               r.status_code, r.text[:300]))
+                                                               r.status_code, answer_text(r)))
         return data
 
     def vehicles(self):
@@ -846,7 +1044,7 @@ class StellantisClient:
         r = self.session.post(SMS_CODE_URL, params={"client_id": self.app["client_id"], "locale": self.app["locale"]},
                               headers=self._otp_headers(token), timeout=30)
         if r.status_code >= 400:
-            raise StellantisError("SMS-Anforderung fehlgeschlagen: HTTP %s %s" % (r.status_code, r.text[:300]))
+            raise StellantisError("SMS-Anforderung fehlgeschlagen: HTTP %s %s" % (r.status_code, answer_text(r)))
         LOG.info("SMS-Code angefordert (customer %s)", mask(cid))
         return cid
 
@@ -864,7 +1062,8 @@ class StellantisClient:
         save_otp_state(otp_mod, otp, self.otp_file)
         with token_lock(self.acc_id):
             tok = load_tokens(self.acc_id)
-            tok.pop("mqtt", None)
+            for k in ("mqtt", "mqtt_denied", "otp_fails"):
+                tok.pop(k, None)
             save_tokens(tok, self.acc_id)
         # first MQTT token with password grant
         self.mqtt_token(force_refresh=True)
@@ -880,9 +1079,13 @@ class StellantisClient:
         if tok is not None:
             used = [t for t in tok.get("otp_used", []) if t > now_ts() - 86400]
             if len(used) >= OTP_DAILY_LIMIT:
-                free_at = time.strftime("%d.%m. %H:%M", time.localtime(min(used) + 86400))
-                raise OtpLimitError("Tageslimit für OTP-Codes erreicht (%d/24 h) – nächster Versuch ab %s"
-                                    % (OTP_DAILY_LIMIT, free_at))
+                until = min(used) + 86400
+                raise OtpLimitError("Tageslimit für OTP-Codes erreicht (%d/24 h) – nächster Code ab %s"
+                                    % (OTP_DAILY_LIMIT, time.strftime("%d.%m. %H:%M", time.localtime(until))), until)
+            if used and tok.get("otp_fails", 0) >= 2 and max(used) + self.OTP_FAIL_PAUSE > now_ts():
+                until = max(used) + self.OTP_FAIL_PAUSE      # do not burn the whole budget in a row
+                raise OtpLimitError("Stellantis hat %d OTP-Codes abgelehnt – nächster Code ab %s"
+                                    % (tok["otp_fails"], time.strftime("%d.%m. %H:%M", time.localtime(until))), until)
             used.append(now_ts())
             tok["otp_used"] = used
             save_tokens(tok, self.acc_id)
@@ -896,40 +1099,84 @@ class StellantisClient:
             raise AuthError("Kein OTP-Code erhalten – bitte neu aktivieren")
         return code
 
+    OTP_FAIL_PAUSE = 3 * 3600                    # after 2 rejected codes in a row
+    MQTT_DENIED_COUNT, MQTT_DENIED_SECONDS = 6, 3 * 3600
+
+    def _check_bearer(self, token):
+        """Before an OTP code is used: does Stellantis accept our access token right now? If not, the
+        code would be wasted, because the token request carries the same access token."""
+        r = self._send("api", self.session.request, "GET", VEHICLES_URL,
+                       params={"client_id": self.app["client_id"], "locale": self.app["locale"]},
+                       headers=self._headers(token), timeout=30)
+        RATE.after(self.acc_id, r)
+        if r.status_code in (401, 403):
+            raise HEALTH.fail(self.acc_id, ServerDown("api", r.status_code))
+        HEALTH.ok(self.acc_id, "api")
+
+    def _mqtt_request(self, token, body):
+        """(HTTP answer, data) of the MQTT token request. Raises ServerDown for everything that says
+        nothing about the grant itself: HTTP 5xx, no answer, and the 401 of the gateway in front."""
+        r = self._send("remote", self.session.post, MQTT_TOKEN_URL,
+                       params={"client_id": self.app["client_id"], "locale": self.app["locale"]},
+                       json=body, headers=self._otp_headers(token), timeout=30)
+        RATE.after(self.acc_id, r)
+        try:
+            data = r.json()
+        except ValueError:
+            data = {}
+        data = data if isinstance(data, dict) else {}
+        if r.status_code in (401, 403) and not data.get("error"):
+            raise HEALTH.fail(self.acc_id, ServerDown("remote", r.status_code))
+        HEALTH.ok(self.acc_id, "remote")
+        return r, data
+
     def mqtt_token(self, force_refresh=False):
-        """Return a valid MQTT access token, refreshing it (3 min ahead) if needed."""
+        """Return a valid MQTT access token, refreshing it (3 min ahead) if needed.
+        OTP codes are scarce (6 per 24 h), so one is used only if Stellantis really rejected the
+        refresh token (invalid_grant) and accepts our access token - never because of an outage."""
         with token_lock(self.acc_id):
             tok = load_tokens(self.acc_id)
             m = tok.get("mqtt") or {}
             if not force_refresh and m.get("access_token") and m.get("expires_at", 0) - 180 > now_ts():
                 return m["access_token"]
             token = self.access_token_unlocked(tok)
-            url_params = {"client_id": self.app["client_id"], "locale": self.app["locale"]}
-            use_password = not m.get("refresh_token") or m.get("refresh_expires_at", 0) < now_ts()
+            overdue = m.get("refresh_expires_at", 0) < now_ts()
+            # the 3 days are only an assumption: try the refresh token first, it costs nothing
+            # (not after a refused connection / command: then a really new token is needed)
+            use_password = not m.get("refresh_token") or (overdue and force_refresh)
+            r, data = None, {}
+            if not use_password:
+                LOG.debug("MQTT-Token wird erneuert (refresh grant)")   # routine, every 12 min
+                try:
+                    r, data = self._mqtt_request(token, {"grant_type": "refresh_token",
+                                                         "refresh_token": m["refresh_token"]})
+                    tok.pop("mqtt_denied", None)
+                except ServerDown as e:
+                    if e.code not in ("401", "403"):
+                        raise
+                    d = tok.get("mqtt_denied") or [now_ts(), 0]
+                    d[1] += 1
+                    tok["mqtt_denied"] = d
+                    if d[1] < self.MQTT_DENIED_COUNT or now_ts() - d[0] < self.MQTT_DENIED_SECONDS:
+                        save_tokens(tok, self.acc_id)
+                        raise
+                    # refused for hours: one attempt with a new code (if the access token works)
+                    tok.pop("mqtt_denied", None)
+                    save_tokens(tok, self.acc_id)
+                    use_password = True
+                else:
+                    if r.status_code == 400:
+                        LOG.info("MQTT-Token: Refresh abgelehnt (%s) – neuer OTP-Code nötig", answer_text(r))
+                        use_password = True
             if use_password:
+                self._check_bearer(token)
                 LOG.info("MQTT-Token: neuer OTP-Code (password grant)")
                 body = {"grant_type": "password", "password": self._otp_code(tok)}
-            else:
-                LOG.debug("MQTT-Token wird erneuert (refresh grant)")   # routine, every 12 min
-                body = {"grant_type": "refresh_token", "refresh_token": m["refresh_token"]}
-            r = self.session.post(MQTT_TOKEN_URL, params=url_params, json=body,
-                                  headers=self._otp_headers(token), timeout=30)
-            try:
-                data = r.json()
-            except ValueError:
-                data = {}
-            if (r.status_code >= 400 or "access_token" not in data) and not use_password:
-                LOG.warning("MQTT refresh fehlgeschlagen (HTTP %s %s) – versuche OTP", r.status_code, r.text[:200])
-                body = {"grant_type": "password", "password": self._otp_code(tok)}
-                use_password = True
-                r = self.session.post(MQTT_TOKEN_URL, params=url_params, json=body,
-                                      headers=self._otp_headers(token), timeout=30)
-                try:
-                    data = r.json()
-                except ValueError:
-                    data = {}
+                tok["otp_fails"] = tok.get("otp_fails", 0) + 1       # until the answer says otherwise
+                save_tokens(tok, self.acc_id)
+                r, data = self._mqtt_request(token, body)
             if r.status_code >= 400 or "access_token" not in data:
-                raise StellantisError("MQTT-Token fehlgeschlagen: HTTP %s %s" % (r.status_code, r.text[:300]))
+                raise StellantisError("MQTT-Token fehlgeschlagen: HTTP %s %s" % (r.status_code, answer_text(r)))
             m["access_token"] = data["access_token"]
             if data.get("refresh_token"):
                 m["refresh_token"] = data["refresh_token"]
@@ -937,6 +1184,7 @@ class StellantisClient:
                     m["refresh_expires_at"] = now_ts() + MQTT_REFRESH_TOKEN_TTL * 60
             m["expires_at"] = now_ts() + int(data.get("expires_in", 3600))
             tok["mqtt"] = m
+            tok.pop("otp_fails", None)
             save_tokens(tok, self.acc_id)
             return m["access_token"]
 

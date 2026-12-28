@@ -153,6 +153,7 @@ class RemoteLink:
         self.refresh_needed = False
         self.status = ""
         self.resubscribe_at = 0
+        self.renew_at = 0                # next token renewal attempt during a server problem
         self.routine = False             # reconnect after the regular token renewal: log as DEBUG only
 
     def name(self):
@@ -168,6 +169,12 @@ class RemoteLink:
         if text != self.status:
             self.status = text
             self.d.remote_changed()
+
+    def report(self, text):
+        """Status text plus log entry, but only once per problem."""
+        if text != self.status:
+            LOG.warning("[%s] Remote-Befehle: %s", self.name(), text)
+        self.set_status(text)
 
     def vins(self):
         return [v["vin"] for v in self.d.vehicles if v.get("account", core.MAIN_ACCOUNT) == self.acc_id]
@@ -199,9 +206,13 @@ class RemoteLink:
         try:
             token = self.d.get_client(self.acc_id).mqtt_token()
         except core.OtpLimitError as e:
+            # the refresh token is tried again in the meantime (costs no OTP code)
             self.retry_at = time.time() + 3600
-            self.set_status(str(e))
-            LOG.error("[%s] MQTT-Token: %s", self.name(), e)
+            self.report(str(e))
+            return
+        except core.ServerDown as e:
+            self.retry_at = time.time() + 300        # no OTP code was used
+            self.report(str(e))
             return
         except core.AuthError as e:
             # no OTP was used; ensure() waits for the new login (see oauth_expired above)
@@ -309,9 +320,20 @@ class RemoteLink:
             self.stop()
             return
         m = core.load_tokens(self.acc_id).get("mqtt") or {}
-        if self.refresh_needed or m.get("expires_at", 0) - 180 < time.time():
+        if (self.refresh_needed or m.get("expires_at", 0) - 180 < time.time()) and time.time() >= self.renew_at:
+            self.renew_at = 0
             try:
                 token = self.d.get_client(self.acc_id).mqtt_token(force_refresh=self.refresh_needed)
+            except core.ServerDown as e:
+                if self.connected and not self.refresh_needed and m.get("expires_at", 0) > time.time():
+                    self.renew_at = time.time() + 60      # the current token still works: stay connected
+                    LOG.debug("[%s] Token-Erneuerung verschoben: %s", self.name(), e)
+                    return
+                self.stop()
+                self.report(str(e))
+                self.retry_at = time.time() + 300
+                self.refresh_needed = False
+                return
             except Exception as e:  # noqa: BLE001
                 LOG.error("[%s] MQTT-Token erneuern: %s", self.name(), e)
                 self.set_status("MQTT-Token erneuern fehlgeschlagen: %s" % e)
@@ -388,7 +410,9 @@ class Daemon:
         self.empty_status = {}       # vin -> consecutive empty status answers
         self.rights = core.load_rights()   # vin -> remote services covered by the subscription
         self.rights_mtime = 0
-        self.wakeups = {}            # vin -> timestamps of wake-up commands
+        self.server_flag = None      # last sent daemon/server_online
+        self.server_sig = None
+        self.server_send_at = 0
         self.pub_cache = {}          # topic -> last published value (publish changes only)
         self.pub_full_at = 0         # next full republish (retained topics, every 15 min)
         self.udp_cache = {}          # (vin, key) -> last sent value
@@ -958,13 +982,11 @@ class Daemon:
             return
         if cmd == "wakeup":
             # like HA: max. 6 wake-ups per 20 minutes and vehicle (wakes the car's modem, drains the 12 V battery)
-            ts = [t for t in self.wakeups.get(vin, []) if t > time.time() - 1200]
-            if len(ts) >= 6:
+            free_at = core.CMD_COUNT.wakeup(vin)
+            if free_at:
                 self.add_history(vin, cmd, "abgelehnt: max. 6× Aufwecken pro 20 min (nächster Versuch ab %s)"
-                                 % time.strftime("%H:%M", time.localtime(min(ts) + 1200)))
+                                 % time.strftime("%H:%M", time.localtime(free_at)))
                 return
-            ts.append(time.time())
-            self.wakeups[vin] = ts
         if core.command_allowed((self.current_rights().get(vin) or {}).get("features"), cmd) is False:
             # not blocked (the service list format may vary): just a hint why the car may refuse
             LOG.warning("%s: Befehl %s ist laut Abo nicht freigeschaltet – wird trotzdem gesendet", vin, cmd)
@@ -1012,7 +1034,14 @@ class Daemon:
                 self.pending.pop(corr, None)
             self.add_history(vin, cmd, "Senden fehlgeschlagen: %s" % mqtt_error_text(info.rc))
             return
+        self.count_command(acc_id, cmd)
         self.add_history(vin, cmd, "gesendet – warte auf Antwort")
+
+    def count_command(self, acc_id, cmd):
+        core.CMD_COUNT.add(acc_id, cmd)
+        self.publish("daemon/commands_24h", sum(core.CMD_COUNT.stats(a["id"])["commands_24h"]
+                                                for a in core.accounts(self.cfg)))
+
     def send_cloud_command(self, acc_id, vin, cmd, param):
         """Uconnect / Leapmotor: HTTP command with the app PIN; waits in its own thread for the answer."""
         if not clouds.has_pin(acc_id):
@@ -1025,6 +1054,7 @@ class Daemon:
         if cmd == "charge_time" and not param:
             param = ((self.cfg.get("vehicles") or {}).get(vin) or {}).get("charge_time", "22:00")
         self.cloud_busy.add(vin)
+        self.count_command(acc_id, cmd)
         self.add_history(vin, cmd, "gesendet – warte auf Antwort")
 
         def run():
@@ -1108,6 +1138,8 @@ class Daemon:
             except core.RateLimited as e:
                 # Stellantis answered 429 (or our own limit): skip this account until the pause ends
                 self.acc_errors[acc_id] = str(e)
+            except core.ServerDown as e:
+                self.acc_errors[acc_id] = str(e)
             except core.AuthError as e:
                 self.acc_errors[acc_id] = (core.AUTH_EXPIRED_TEXT if str(e) == core.AUTH_EXPIRED_TEXT
                                            else "%s (%s)" % (core.AUTH_EXPIRED_TEXT, e))
@@ -1118,6 +1150,7 @@ class Daemon:
         self.rebuild_vehicle_list()
         total = sum(core.RATE.stats(a["id"])["requests_24h"] for a in accs)
         self.publish("daemon/api_requests_24h", total)
+        self.publish("daemon/commands_24h", sum(core.CMD_COUNT.stats(a["id"])["commands_24h"] for a in accs))
         if self.acc_errors:
             if len(accs) == 1:
                 self.set_error(next(iter(self.acc_errors.values())))
@@ -1440,7 +1473,15 @@ class Daemon:
             iv = max(30, min(3600, int(self.cfg.get("poll_interval", 60))))
         except (TypeError, ValueError):
             iv = 60
+        if self.cfg.get("eco_poll") and self.all_parked():
+            iv = max(iv, 300)
         return max(iv, self.min_interval_budget())
+
+    def all_parked(self):
+        """Every vehicle parked and not charging (unknown counts as "not parked")."""
+        with self.lock:
+            vals = [self.values.get(v["vin"]) or {} for v in self.vehicles]
+        return bool(vals) and all(v.get("engine") == 0 and not v.get("moving") and not v.get("charging") for v in vals)
 
     def gateway_info(self):
         """MQTT Gateway version / subscription status, re-checked at most every 60 s."""
@@ -1485,6 +1526,8 @@ class Daemon:
                               "remote_connected": self.links[a["id"]].connected if a["id"] in self.links else False,
                               "remote_status": self.links[a["id"]].status if a["id"] in self.links else "",
                               "api": core.RATE.stats(a["id"]),
+                              "servers": core.HEALTH.stats(a["id"]),
+                              "limits": self.limits(a),
                               "cloud": clouds.CLOUD_BRANDS[a["brand"]]["cloud"] if clouds.is_cloud_account(a) else None}
                              for a in core.accounts(self.cfg)],
                 "udp": dict(self.udp_state),
@@ -1503,6 +1546,36 @@ class Daemon:
             core.write_json(core.STATE_FILE, state)
         except Exception as e:  # noqa: BLE001
             LOG.error("state.json: %s", e)
+
+    def limits(self, acc):
+        """Used / allowed: commands, wake-ups, OTP codes and API requests of one account."""
+        d = core.CMD_COUNT.stats(acc["id"], [v["vin"] for v in self.vehicles if v.get("account") == acc["id"]])
+        d["requests_max"] = max(300, int(self.cfg.get("api_daily_budget") or 3000))
+        d["otp"] = None if clouds.is_cloud_account(acc) else core.otp_usage(core.load_tokens(acc["id"]))
+        return d
+
+    def check_servers(self):
+        """Value daemon/server_online (MQTT + UDP): 0 while a Stellantis server is down."""
+        now = time.time()
+        if now < getattr(self, "_servers_at", 0):
+            return
+        self._servers_at = now + 5
+        accs = [a["id"] for a in core.accounts(self.cfg) if not clouds.is_cloud_account(a)]
+        stats = {a: core.HEALTH.stats(a) for a in accs}
+        if not any(stats.values()):
+            return                                    # nothing requested yet
+        flag = 0 if any(core.HEALTH.offline(a) for a in accs) else 1
+        sig = {a: {k: (v["state"], v["code"]) for k, v in s.items()} for a, s in stats.items()}
+        if sig != self.server_sig:
+            self.server_sig = sig
+            self.write_state()
+        if flag != self.server_flag or now >= self.server_send_at:
+            if flag != self.server_flag and (self.server_flag is not None or not flag):
+                LOG.log(logging.INFO if flag else logging.WARNING, "Stellantis-Server %s",
+                        "wieder erreichbar" if flag else "gestört oder offline")
+            self.server_flag, self.server_send_at = flag, now + 300
+            self.publish("daemon/server_online", flag, force=True)
+            self.udp_daemon("server_online", flag)
 
     def _auto_backup(self):
         try:
@@ -1655,6 +1728,11 @@ class Daemon:
             if str(e) != self.error:                  # poll() has already reported account errors
                 self.set_error("Abfrage fehlgeschlagen: %s" % e)
             wait = (60, 120, 300, 600, 900)[self.backoff - 1]
+            accs = [a["id"] for a in core.accounts(self.cfg)]
+            if any(core.HEALTH.failing(a, "login") for a in accs):
+                wait = min(wait, 120)     # only a check without login data, see login_server_up()
+            elif any(core.HEALTH.failing(a, "api") for a in accs):
+                wait = min(wait, 300)
         finally:
             self.next_poll = min(self.next_poll, time.time() + wait)
         try:
@@ -1707,7 +1785,7 @@ class Daemon:
         while not self.stop.is_set():
             self.heartbeat()
             # every step is guarded: one failing part must never end the daemon
-            for step in (self.reload_config_if_changed, self.process_spool, self.check_login):
+            for step in (self.reload_config_if_changed, self.process_spool, self.check_login, self.check_servers):
                 if step == self.reload_config_if_changed and self.polling():
                     continue                     # new settings right after the running poll
                 try:
@@ -1794,7 +1872,7 @@ def login_with_code(cl, code):
     stored - a vehicle list that cannot be loaded (Stellantis servers down) is only a warning."""
     try:
         cl.exchange_code(code)
-    except requests.exceptions.RequestException as e:
+    except (requests.exceptions.RequestException, core.ServerDown) as e:
         LOG.error("exchange: %s", e)
         raise core.StellantisError("Der Anmeldeserver von Stellantis antwortet gerade nicht – "
                                    "bitte später mit einem neuen Code noch einmal versuchen.")
@@ -1843,6 +1921,10 @@ def udp_send_all(cfg):
     expired = any(clouds.load_credentials(a["id"]).get("rejected") if clouds.is_cloud_account(a)
                   else core.oauth_expired(core.load_tokens(a["id"])) for a in core.accounts(cfg))
     lines.append(templates.udp_line(topic, "daemon", "login_expired", int(expired)))
+    states = [v.get("state") for a in state.get("accounts") or [] for k, v in (a.get("servers") or {}).items()
+              if k != "remote"]
+    if states:
+        lines.append(templates.udp_line(topic, "daemon", "server_online", int("offline" not in states)))
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             for i, line in enumerate(lines):
@@ -2049,7 +2131,7 @@ def main():
                  "otp_message": otp_msg,
                  "otp_activated": os.path.exists(core.otp_file(acc_id)), "account": acc_id,
                  "mqtt_token": bool((tok.get("mqtt") or {}).get("refresh_token")),
-                 "otp_used_24h": len([t for t in tok.get("otp_used", []) if t > core.now_ts() - 86400]),
+                 "otp_used_24h": core.otp_usage(tok)["used"], "otp": core.otp_usage(tok),
                  "mqtt_refresh_expires": (tok.get("mqtt") or {}).get("refresh_expires_at")})
         if a.action == "notify-test":
             core.write_json(os.path.join(core.SPOOL_DIR, "%d_test.json" % (time.time() * 1000)),

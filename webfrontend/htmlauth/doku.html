@@ -269,7 +269,8 @@ und gehen nur an den Hersteller. Sie sind im <b>Voll-Backup</b> enthalten. „Ab
 <li><b>SMS-Code anfordern</b> – die SMS kommt an die in der App hinterlegte Nummer.</li>
 <li>SMS-Code und die <b>PIN der Marken-App</b> eingeben → <b>Aktivieren</b>.</li>
 </ol>
-<div class="note">Stellantis erlaubt nur etwa <b>6 OTP-Codes pro Tag</b>. Das Plugin zählt mit und stoppt rechtzeitig. Nicht unnötig oft neu aktivieren.</div>
+<div class="note">Stellantis erlaubt nur etwa <b>6 OTP-Codes pro Tag</b>. Das Plugin zählt mit und stoppt rechtzeitig. Es verbraucht einen Code nur,
+wenn Stellantis den gespeicherten Schlüssel wirklich abgelehnt hat – nicht bei einer Serverstörung. Normal ist etwa 1 Code alle 3 Tage. Nicht unnötig oft neu aktivieren.</div>
 <h3>Abo des Herstellers</h3>
 <p>Je nach Marke, Modell und Baujahr setzen manche Fernbefehle ein aktives Abo beim Hersteller voraus (z. B. „Connect Plus“, „e-Remote“ oder ein Remote-Paket).
 Das Plugin fragt – wie die Home-Assistant-Integration – <b>einmal täglich pro Fahrzeug</b> ab, welche Remote-Dienste freigeschaltet sind. Das ist schon nach der normalen
@@ -479,6 +480,15 @@ Erscheint noch das alte Logo, hält der Browser es im Zwischenspeicher → Seite
 
 <!-- ======================================================================= -->
 <section id="abrp">
+<h3 id="serverstatus">Serverstatus und Verbrauch</h3>
+<p>Der Tab <b>Fahrzeuge</b> zeigt oben, ob die Stellantis-Server arbeiten, und wie viel in den letzten 24 Stunden verbraucht wurde. Im Tab <b>Remote-Befehle</b> stehen dieselben Werte einzeln.</p>
+<ul>
+<li><b>online</b> – der letzte Kontakt hat geklappt. <b>gestört</b> – der letzte Versuch ist gescheitert. <b>offline</b> – mehrere Versuche hintereinander sind gescheitert.</li>
+<li><b>HTTP 503</b> beim Anmeldeserver heißt: Stellantis ist ausgefallen. Bitte warten, <b>nicht neu anmelden</b>. Das Plugin prüft etwa alle 2 Minuten ohne Zugangsdaten, ob der Server wieder antwortet, und macht dann von selbst weiter.</li>
+<li><code>stellantis/daemon/server_online</code> (MQTT und UDP): 1 = in Ordnung, 0 = offline. <code>stellantis/daemon/commands_24h</code> (nur MQTT): gesendete Remote-Befehle.</li>
+<li>Für Remote-Befehle nennt Stellantis kein festes Limit, deshalb steht dort nur die Anzahl. Begrenzt sind das Aufwecken und die OTP-Codes.</li>
+<li><b>Sparmodus</b> (Tab Einstellungen): nur alle 5 Minuten abfragen, solange alle Fahrzeuge parken und nicht laden.</li>
+</ul>
 <h2>11b. ABRP (A Better Routeplanner)</h2>
 <p>Das Plugin kann – wie die Home-Assistant-Integration – Live-Daten (Ladestand, Laden/Schnellladen, Position, Geschwindigkeit, Außentemperatur,
 km-Stand, Reichweite, Akkuzustand) an <a href="https://abetterrouteplanner.com" target="_blank">ABRP</a> senden. So plant ABRP Routen mit dem echten Ladestand.</p>
@@ -537,7 +547,7 @@ das OTP-Modul sowie geänderte Server, API-Pfade und MQTT-Topics. Kanal „stabi
 <section id="datenschutz">
 <h2>15. Datenschutz &amp; Hinweise</h2>
 <ul>
-<li>Alle Daten bleiben auf deinem LoxBerry. Externe Dienste: Stellantis-Server, OpenStreetMap (Adresse, Kartenbilder), GitHub (HA-Abgleich). Bei den Stellantis-Apps (MyPeugeot … MyOpel) gibst du dein Passwort nur auf der offiziellen Login-Seite ein – das Plugin speichert es nicht.
+<li>Alle Daten bleiben auf deinem LoxBerry. Externe Dienste: Stellantis-Server, OpenStreetMap (Adresse, Kartenbilder), GitHub (HA-Abgleich). Antwortet Stellantis nicht, prüft das Plugin mit einem leeren Verbindungsaufbau zu 1.1.1.1 bzw. 9.9.9.9, ob das Internet geht (ohne Daten). Bei den Stellantis-Apps (MyPeugeot … MyOpel) gibst du dein Passwort nur auf der offiziellen Login-Seite ein – das Plugin speichert es nicht.
 Bei Uconnect- und Leapmotor-Konten speichert das Plugin E-Mail, Passwort und PIN auf dem LoxBerry (siehe 4a). Bei ABRP gehen die Live-Daten an ABRP (Iternio).</li>
 <li>Vollständige Backups enthalten die Anmelde-Tokens – sicher aufbewahren.</li>
 <li>Karte und Werteseite sind per Link ohne Login erreichbar – den Lese-Schlüssel nur an vertrauenswürdige Personen weitergeben.</li>

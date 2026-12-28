@@ -36,6 +36,9 @@ Funktionsumfang und API-Logik orientieren sich an der Home-Assistant-Integration
 - UDP-Portprüfung (Einstellungen → UDP): findet einen freien Port und warnt vor doppelt belegten – geprüft werden Miniserver,
   MQTT Gateway, die anderen installierten Plugins, offene Ports am LoxBerry und die UDP-Eingänge im Loxone-Projekt auf dem
   Miniserver (nur lesend, braucht einen Miniserver-Benutzer mit Vollzugriff); „Alle Werte jetzt senden“ zum Testen
+- Serverstatus und Verbrauch: zeigt, ob die Stellantis-Server online sind (`stellantis/daemon/server_online`, MQTT und UDP),
+  und zählt Remote-Befehle, Aufwecken, OTP-Codes und Abfragen mit. OTP-Codes werden bei Serverstörungen nicht mehr verbraucht;
+  Sparmodus für weniger Abfragen beim Parken
 - Friendly Name pro Fahrzeug (Einstellungen → Fahrzeuge); optional statt der VIN in MQTT-Topics, UDP und
   Loxone-Eingängen (`stellantis/e-208/battery`). Befehle akzeptieren VIN und Name; alte Topics werden beim Umstellen gelöscht
 - Meldung bei abgelaufener Anmeldung: LoxBerry-Benachrichtigung (auch per E-Mail, wenn dort eingerichtet) und der Wert
