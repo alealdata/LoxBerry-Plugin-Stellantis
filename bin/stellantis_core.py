@@ -287,6 +287,17 @@ class ServerHealth:
             e["internet"] = err.internet
         return err
 
+    def restore(self, acc, servers):
+        """Failures known before a daemon restart (stats() from state.json): otherwise an outage would
+        look like "everything fine" until enough new requests have failed."""
+        with self.lock:
+            for k, v in (servers or {}).items():
+                if k in SERVER_NAMES and v.get("state") in ("offline", "unstable") and k not in self.data.get(acc, {}):
+                    since = int(v.get("since") or time.time())
+                    self.data.setdefault(acc, {})[k] = {
+                        "ok": v.get("ok", 0), "fails": self.OFFLINE_FAILS if v["state"] == "offline" else 1, "since": since,
+                        "last": since, "code": str(v.get("code", "")), "text": v.get("text", ""), "internet": v.get("internet", True)}
+
     def failing(self, acc, server):
         with self.lock:
             return bool(((self.data.get(acc) or {}).get(server) or {}).get("fails"))
@@ -666,6 +677,13 @@ class RateGuard:
                                   time.strftime("%H:%M", time.localtime(until)), until)
             a["refresh"].append(time.time())
 
+    def refresh_unanswered(self, acc):
+        """The login server is down (HTTP 5xx): the attempt does not count for the limit."""
+        with self.lock:
+            a = self._acc(acc)
+            if a["refresh"]:
+                a["refresh"].pop()
+
     def stats(self, acc):
         with self.lock:
             a = self._acc(acc)
@@ -843,13 +861,24 @@ class StellantisClient:
             "Authorization": "Basic " + self.basic_token,
         }
         if params.get("grant_type") == "refresh_token":
-            RATE.check_refresh(self.acc_id)          # like HA: max. 6 token refreshes per 30 min
+            try:
+                RATE.check_refresh(self.acc_id)      # like HA: max. 6 token refreshes per 30 min
+            except RateLimited:
+                if not self.login_server_up():       # say what is really wrong
+                    raise ServerDown("login", HEALTH.stats(self.acc_id)["login"]["code"],
+                                     HEALTH.stats(self.acc_id)["login"]["internet"])
+                raise
         if params.get("grant_type") == "authorization_code":
             # code exchange as form body (RFC 6749 4.1.3): as query string Stellantis answers
             # invalid_grant even for a fresh code (MyOpel, HA PR #731 / release 2026.12.1)
             r = self._send("login", self.session.post, url, data=params, headers=headers, timeout=30)
         else:
-            r = self._send("login", self.session.post, url, params=params, headers=headers, timeout=30)
+            try:
+                r = self._send("login", self.session.post, url, params=params, headers=headers, timeout=30)
+            except ServerDown as e:
+                if str(e.code).isdigit() and params.get("grant_type") == "refresh_token":
+                    RATE.refresh_unanswered(self.acc_id)
+                raise
         RATE.after(self.acc_id, r)
         HEALTH.ok(self.acc_id, "login")
         try:

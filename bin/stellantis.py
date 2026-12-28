@@ -521,6 +521,11 @@ class Daemon:
         """After a restart: vehicles and values of the last run (state.json), so pages, commands and the
         age of the data also work while Stellantis is down. The next good poll replaces everything."""
         st = core.read_json(core.STATE_FILE, {}) or {}
+        if (st.get("ts") or 0) > time.time() - 86400:
+            brands = {a["id"]: a["brand"] for a in core.accounts(self.cfg)}
+            for a in st.get("accounts") or []:
+                if brands.get(a.get("id")) == a.get("brand"):
+                    core.HEALTH.restore(a["id"], a.get("servers"))
         values, contact = st.get("values") or {}, st.get("contact") or {}
         if self.vehicles or not isinstance(contact, dict) or not contact:
             return
